@@ -21,4 +21,4 @@ if (r.missing) toast("Not in the Rust bridge yet");
 
 **Source:** none (Hello Melody UI designs)
 
-**PR:** pending
+**PR:** [#1](https://github.com/devprateekagrawal/hello-melody/pull/1)
