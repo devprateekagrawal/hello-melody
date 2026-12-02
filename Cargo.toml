@@ -1,0 +1,40 @@
+[package]
+name = "hello-melody"
+version = "0.1.0"
+edition = "2021"
+description = "Rust rewrite of an OPOv1 Bluetooth Classic RFCOMM earbud control studio (fork of OneMinus + Buds)"
+license = "MIT"
+repository = "https://github.com/devprateekagrawal/hello-melody"
+readme = "README.md"
+keywords = ["bluetooth", "earbuds", "opov1", "rfcomm", "oneplus"]
+categories = ["multimedia", "network-programming"]
+
+[dependencies]
+anyhow = "1"
+axum = { version = "0.8", features = ["ws", "multipart"] }
+base64 = "0.22"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+futures-util = "0.3"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+tokio = { version = "1", features = ["full"] }
+tower-http = { version = "0.6", features = ["fs", "set-header", "trace"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+uuid = { version = "1", features = ["v4", "serde"] }
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.61", features = [
+  "Win32_Foundation",
+  "Win32_Devices_Bluetooth",
+  "Win32_Networking_WinSock",
+  "Win32_System_SystemServices",
+] }
+
+[dev-dependencies]
+hex = "0.4"
+
+[[bin]]
+name = "hello-melody"
+path = "src/main.rs"

@@ -1,0 +1,11 @@
+Hello Melody
+============
+
+Credit: This project was made possible by XYRDO starting OneMinus + Buds
+(https://github.com/XYRDO/oneminus-buds), Copyright (c) 2026 OneMinus + Buds
+Contributors, licensed under the MIT License.
+
+Hello Melody is a separate Rust rewrite that adds its own bridge, API, and
+feature work. It is not affiliated with XYRDO or any earbud OEM.
+
+See CREDITS.md and LICENSE for details.

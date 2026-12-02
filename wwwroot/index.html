@@ -1,0 +1,611 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="crimson" data-density="comfort" data-color-mode="dark" data-ui-mode="full" data-cursor="oneminus">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Hello Melody — Rust OPOv1 Control Studio</title>
+  <link rel="stylesheet" href="/styles.css?v=1.2.2" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "/vendor/three/three.module.js",
+        "three/addons/": "/vendor/three/addons/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Header -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 32 32" fill="none">
+            <rect x="4" y="6" width="9" height="19" rx="4.5" stroke="currentColor" stroke-width="2.2"/>
+            <rect x="19" y="6" width="9" height="19" rx="4.5" stroke="currentColor" stroke-width="2.2"/>
+            <path d="M8.5 25v3M23.5 25v3" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>
+            <circle cx="8.5" cy="11.5" r="1.5" fill="currentColor"/>
+            <circle cx="23.5" cy="11.5" r="1.5" fill="currentColor"/>
+          </svg>
+        </div>
+        <div>
+          <div class="brand-title">
+            <span id="deviceNameHeading">Hello Melody</span>
+            <span class="badge-pill" id="modelBadge">v1.2.2</span>
+          </div>
+          <div class="brand-sub" id="connectionSubtitle">Connecting to local Bluetooth RFCOMM bridge...</div>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <div class="conn-pill" id="connPill">
+          <span class="dot"></span>
+          <span id="connPillText">Connecting</span>
+        </div>
+
+        <button class="btn btn-ghost btn-sm" id="btnJumpSplitter" title="Jump to Per-App Ear Splitter (Left / Right audio)">
+          Ear Splitter
+        </button>
+        <button class="btn btn-ghost btn-sm" id="btnCleanUi" title="Toggle minimalist Clean UI">
+          Clean UI
+        </button>
+        <button class="btn btn-ghost btn-sm" id="btnColorMode" title="Switch Light / Dark theme">
+          Light Mode
+        </button>
+        <button class="btn btn-ghost" id="btnRefresh" title="Refresh all settings from earbuds (R)">
+          Refresh
+        </button>
+        <button class="btn btn-ghost" id="btnConnectToggle">
+          Disconnect
+        </button>
+        <button class="btn btn-warn" id="btnFindBuds" title="Ring earbuds to locate them">
+          Find Buds
+        </button>
+        <button class="btn btn-primary" id="btnCustomize">
+          Customize Dashboard
+        </button>
+      </div>
+    </header>
+
+    <!-- Error / Status Alert Banner -->
+    <div id="alertBanner" class="alert-banner hidden" role="status">
+      <span id="alertText"></span>
+      <button class="btn-icon" id="btnDismissAlert" aria-label="Dismiss">&times;</button>
+    </div>
+
+    <!-- Version Update Notification Banner -->
+    <div id="updateBanner" class="update-banner hidden" role="status">
+      <div class="inline-flex">
+        <span class="badge-soft mono">UPDATE</span>
+        <span id="updateBannerText">A newer version of OneMinus + Buds is available.</span>
+      </div>
+      <div class="inline-flex">
+        <button class="btn btn-xs btn-primary" id="btnInstallUpdate">Update Now</button>
+        <a class="btn btn-xs btn-ghost" id="btnReleaseNotes" href="https://github.com/XYRDO/oneminus-buds/releases" target="_blank" rel="noopener">Release Notes</a>
+        <button class="btn-icon" id="btnDismissUpdate" aria-label="Dismiss update">&times;</button>
+      </div>
+    </div>
+
+    <!-- Workspace Quick Profiles Strip -->
+    <section class="profiles-bar" id="profilesBar">
+      <div class="profiles-left">
+        <span class="section-eyebrow">Quick Work Scenes</span>
+        <div id="profilePills" class="profile-pills"></div>
+      </div>
+      <div class="profiles-right">
+        <button class="btn btn-sm btn-ghost" id="btnSaveScene">+ Save Current as Scene</button>
+      </div>
+    </section>
+
+    <!-- Customizable Widget Grid -->
+    <main class="dashboard-grid" id="dashboardGrid">
+      <!-- Card 0: True 3D WebGL 120fps Interactive Motion Stage -->
+      <section class="card card-wide stage-card" data-widget-id="stage" draggable="true">
+        <div class="card-head stage-head">
+          <div>
+            <h2>Earbuds 3D Studio Stage <span class="badge-soft" id="stageStateBadge">Live Sync</span></h2>
+            <p class="card-sub">Interactive 3D PBR Studio &middot; Drag to rotate 360&deg;, double-click to reset</p>
+          </div>
+          <div class="card-tools stage-head-tools">
+            <span class="fps-pill mono" id="stageFpsBadge" title="Measured requestAnimationFrame refresh rate">-- FPS</span>
+            <select id="stageColorSelect" class="input-sm" title="Earbuds Finish">
+              <option value="starry_black">Finish: Starry Black</option>
+              <option value="soft_jade">Finish: Soft Jade</option>
+              <option value="moonlight">Finish: Moonlight Pearl</option>
+            </select>
+            <select id="stageBackdropSelect" class="input-sm" title="Stage Theme">
+              <option value="studio">Stage: Dark Studio</option>
+              <option value="fastpair">Stage: Aurora Lavender</option>
+              <option value="oxygen">Stage: Pearl Light</option>
+            </select>
+            <select id="stageStyleSelect" class="input-sm" title="Animation Style">
+              <option value="liquid" selected>Style: Liquid Apple</option>
+              <option value="popup">Style: Classic Popup</option>
+              <option value="showcase">Style: 360° Showcase</option>
+              <option value="magnetic">Style: Magnetic Snap</option>
+              <option value="zerog">Style: Zero-G Float</option>
+              <option value="bass">Style: Acoustic Kinetic</option>
+            </select>
+            <select id="stageSpeedSelect" class="input-sm" title="Animation Speed">
+              <option value="0.75">0.75x</option>
+              <option value="1" selected>1.0x</option>
+              <option value="1.5">1.5x</option>
+            </select>
+            <span class="drag-handle" title="Drag to reorder">::</span>
+          </div>
+        </div>
+
+        <div class="motion-viewport" id="motionViewport" data-backdrop="studio">
+          <canvas id="buds3dCanvas" class="buds-3d-canvas"></canvas>
+
+          <!-- Host Connection Tether -->
+          <div class="link-tether" id="linkTether" aria-hidden="true">
+            <div class="host-node">
+              <span class="host-dot"></span>
+              <span class="mono" id="stageHostLabel">LAPTOP · RFCOMM</span>
+            </div>
+            <div class="tether-beam">
+              <div class="tether-pulse" id="tetherPulse"></div>
+            </div>
+          </div>
+
+          <!-- Animated Popup Card Overlay -->
+          <div class="fastpair-sheet" id="fastPairSheet">
+            <div class="fp-header">
+              <strong id="fpTitle">OneMinus + Buds</strong>
+              <span class="fp-pill" id="fpStatusPill">Ready</span>
+            </div>
+            <div class="fp-sub" id="fpSubtitle">Open lid near device to connect quickly</div>
+            <div class="fp-footer">
+              <span class="mono fp-bat" id="fpBatText">L --% · R --%</span>
+              <button class="btn btn-xs btn-primary" id="fpActionBtn">Connect</button>
+            </div>
+          </div>
+
+          <div class="stage-caption" id="stageCaption">Synchronized with live earbud telemetry</div>
+        </div>
+
+        <div class="stage-controls-bar">
+          <div class="stage-triggers" id="stageTriggers">
+            <button class="pill-btn active" data-stage-mode="live">Live Sync</button>
+            <button class="pill-btn" data-stage-mode="fastpair">Fast Pair Popup</button>
+            <button class="pill-btn" data-stage-mode="open_case">Open Case Only</button>
+            <button class="pill-btn" data-stage-mode="left_out">Left Bud Out</button>
+            <button class="pill-btn" data-stage-mode="right_out">Right Bud Out</button>
+            <button class="pill-btn" data-stage-mode="in_ear">Both Buds Out</button>
+            <button class="pill-btn" data-stage-mode="close_case">Close Case</button>
+            <button class="pill-btn" data-stage-mode="connecting">Connecting</button>
+            <button class="pill-btn" data-stage-mode="pairing">Pairing</button>
+          </div>
+          <div class="inline-flex">
+            <button class="btn btn-xs btn-ghost" id="btnReplayAnim">Replay Animation</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Card 1: Battery & Wear Status -->
+      <section class="card" data-widget-id="telemetry" draggable="true">
+        <div class="card-head">
+          <div>
+            <h2>Power &amp; Wear Telemetry</h2>
+            <p class="card-sub">Live Left / Right / Case charge &amp; proximity state</p>
+          </div>
+          <div class="card-tools">
+            <span class="drag-handle" title="Drag to reorder">::</span>
+          </div>
+        </div>
+        <div class="telemetry-grid">
+          <div class="bud-tile">
+            <div class="ring-wrap">
+              <svg class="ring" viewBox="0 0 80 80">
+                <circle class="ring-bg" cx="40" cy="40" r="33"/>
+                <circle class="ring-fg" id="ringLeft" cx="40" cy="40" r="33"/>
+              </svg>
+              <div class="ring-val" id="batLeft">--%</div>
+            </div>
+            <div class="bud-meta">
+              <div class="bud-label">Left Bud <span id="chgLeft" class="chg-tag hidden">Charging</span></div>
+              <div class="wear-pill" id="wearLeft">Unknown</div>
+            </div>
+          </div>
+
+          <div class="bud-tile">
+            <div class="ring-wrap">
+              <svg class="ring" viewBox="0 0 80 80">
+                <circle class="ring-bg" cx="40" cy="40" r="33"/>
+                <circle class="ring-fg" id="ringRight" cx="40" cy="40" r="33"/>
+              </svg>
+              <div class="ring-val" id="batRight">--%</div>
+            </div>
+            <div class="bud-meta">
+              <div class="bud-label">Right Bud <span id="chgRight" class="chg-tag hidden">Charging</span></div>
+              <div class="wear-pill" id="wearRight">Unknown</div>
+            </div>
+          </div>
+
+          <div class="bud-tile">
+            <div class="ring-wrap">
+              <svg class="ring" viewBox="0 0 80 80">
+                <circle class="ring-bg" cx="40" cy="40" r="33"/>
+                <circle class="ring-fg ring-case" id="ringCase" cx="40" cy="40" r="33"/>
+              </svg>
+              <div class="ring-val" id="batCase">--%</div>
+            </div>
+            <div class="bud-meta">
+              <div class="bud-label">Charging Case <span id="chgCase" class="chg-tag hidden">Charging</span></div>
+              <div class="wear-pill" id="wearCase">Closed</div>
+              <div class="micro-note" id="caseNote">Open case lid to read live case %</div>
+            </div>
+          </div>
+        </div>
+        <div class="hw-strip">
+          <span>MAC: <code id="hwMac">--</code></span>
+          <span>Firmware: <code id="hwFw">--</code></span>
+          <span>Protocol: <code>RFCOMM 0x079A</code></span>
+        </div>
+      </section>
+
+      <!-- Card 2: Noise Control (ANC) -->
+      <section class="card" data-widget-id="anc" draggable="true">
+        <div class="card-head">
+          <div>
+            <h2>Noise Control</h2>
+            <p class="card-sub">Active Noise Cancellation, Transparency &amp; Hold cycle</p>
+          </div>
+          <div class="card-tools">
+            <span class="badge-soft" id="ancCurrentBadge">--</span>
+            <span class="drag-handle" title="Drag to reorder">::</span>
+          </div>
+        </div>
+
+        <div class="segmented-3" id="ancTopBar">
+          <button class="seg-btn" data-anc="anc_deep">Noise Cancellation</button>
+          <button class="seg-btn" data-anc="off">Off</button>
+          <button class="seg-btn" data-anc="transparency">Transparency</button>
+        </div>
+
+        <div class="sub-block">
+          <div class="sub-label">ANC Depth Mode</div>
+          <div class="pill-row" id="ancDepthPills">
+            <button class="pill-btn" data-anc="anc_smart">Auto / Smart</button>
+            <button class="pill-btn" data-anc="anc_deep">Deep (High)</button>
+            <button class="pill-btn" data-anc="anc_medium">Moderate</button>
+            <button class="pill-btn" data-anc="anc_light">Mild (Low)</button>
+          </div>
+        </div>
+
+        <div class="sub-block">
+          <div class="sub-head">
+            <span class="sub-label">Touch &amp; Hold Switch Cycle</span>
+            <span class="micro-note">Select at least 2 modes</span>
+          </div>
+          <div class="check-row" id="holdCycleChecks">
+            <label class="check-chip"><input type="checkbox" value="anc"/> Noise Cancellation</label>
+            <label class="check-chip"><input type="checkbox" value="transparency"/> Transparency</label>
+            <label class="check-chip"><input type="checkbox" value="off"/> Off</label>
+          </div>
+        </div>
+
+        <div class="sub-block fit-row">
+          <div>
+            <div class="sub-label">Earbud Fit &amp; Seal Test</div>
+            <div class="micro-note" id="fitTestStatus">Checks acoustic seal while wearing both buds</div>
+          </div>
+          <button class="btn btn-sm btn-ghost" id="btnFitTest">Run Fit Test</button>
+        </div>
+      </section>
+
+      <!-- Card 3: Audio & 6-Band EQ Studio -->
+      <section class="card card-wide" data-widget-id="eq" draggable="true">
+        <div class="card-head">
+          <div>
+            <h2>Audio &amp; Equalizer Studio</h2>
+            <p class="card-sub" id="eqCardSub">Built-in sound modes, BassWave (-10 to +10), and custom EQ</p>
+          </div>
+          <div class="card-tools">
+            <span class="drag-handle" title="Drag to reorder">::</span>
+          </div>
+        </div>
+
+        <div class="eq-top-row">
+          <div class="sub-block flex-1">
+            <div class="sub-label">Built-In Presets</div>
+            <div class="pill-row" id="builtInEqPills"></div>
+          </div>
+
+          <div class="sub-block flex-1">
+            <div class="sub-head">
+              <span class="sub-label">BassWave&trade; Intensity</span>
+              <div class="inline-flex">
+                <strong id="bassWaveVal" class="accent-num">0</strong>
+                <label class="switch-sm" title="Toggle BassWave ON/OFF">
+                  <input type="checkbox" id="toggleBassWaveOn" />
+                  <span class="slider"></span>
+                </label>
+              </div>
+            </div>
+            <div class="range-wrap">
+              <span class="range-end">-10</span>
+              <input type="range" id="bassWaveSlider" min="-10" max="10" step="1" value="0" />
+              <span class="range-end">+10</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="eq-studio-layout">
+          <div class="eq-presets-col">
+            <div class="sub-head">
+              <span class="sub-label">On-Buds Custom EQs <span id="customEqCount">(0/3)</span></span>
+              <button class="btn btn-xs btn-ghost" id="btnNewCustomEq">+ New Slot</button>
+            </div>
+            <div id="hardwareCustomEqList" class="custom-eq-list"></div>
+
+            <div class="sub-label mt-12">Studio Quick Curves (Apply Instantly)</div>
+            <div id="studioCurvesList" class="curve-chips"></div>
+          </div>
+
+          <div class="eq-editor-col">
+            <div class="eq-editor-head">
+              <input type="text" id="eqEditName" class="input-sm" maxlength="20" placeholder="Custom Preset Name" value="Work Studio" />
+              <div class="inline-flex">
+                <button class="btn btn-xs btn-ghost" id="btnResetEqFlat">Flatten</button>
+                <button class="btn btn-xs btn-primary" id="btnApplyCustomEq">Save &amp; Activate on Buds</button>
+                <button class="btn btn-xs btn-danger hidden" id="btnDeleteCustomEq">Delete</button>
+              </div>
+            </div>
+
+            <svg id="eqCurveSvg" class="eq-curve-svg" viewBox="0 0 480 120" preserveAspectRatio="none"></svg>
+
+            <div class="eq-sliders-grid" id="eqSlidersGrid"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Card 4: Touch Controls & Gestures -->
+      <section class="card" data-widget-id="gestures" draggable="true">
+        <div class="card-head">
+          <div>
+            <h2>Touch Controls</h2>
+            <p class="card-sub">Remap Left &amp; Right bud tap and hold actions</p>
+          </div>
+          <div class="card-tools">
+            <span class="drag-handle" title="Drag to reorder">::</span>
+          </div>
+        </div>
+        <div class="gesture-columns">
+          <div>
+            <div class="bud-col-title">Left Earbud</div>
+            <div id="gesturesLeft" class="gesture-list"></div>
+          </div>
+          <div>
+            <div class="bud-col-title">Right Earbud</div>
+            <div id="gesturesRight" class="gesture-list"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Card 5: Features & Dual Connection -->
+      <section class="card" data-widget-id="features" draggable="true">
+        <div class="card-head">
+          <div>
+            <h2>Features &amp; Dual Connection</h2>
+            <p class="card-sub">Smart toggles &amp; devices stored on earbuds</p>
+          </div>
+          <div class="card-tools">
+            <span class="drag-handle" title="Drag to reorder">::</span>
+          </div>
+        </div>
+
+        <div id="featureSwitchesList" class="feature-list"></div>
+
+        <div class="sub-block mt-12">
+          <div class="sub-head">
+            <span class="sub-label">Paired Host Devices on Buds</span>
+            <span class="micro-note" id="dualHint">Stored in earbud memory</span>
+          </div>
+          <div id="pairedDevicesList" class="paired-list"></div>
+        </div>
+      </section>
+
+      <!-- Card 6: Per-App Ear Splitter (WASAPI Left / Both / Right) -->
+      <section class="card card-wide" data-widget-id="splitter" draggable="true">
+        <div class="card-head">
+          <div>
+            <h2>Per-App Ear Splitter <span class="badge-soft" id="audioEndpointBadge">Default Output</span></h2>
+            <p class="card-sub">Route separate Windows apps to your Left or Right earbud via WASAPI <code>IChannelAudioVolume</code></p>
+          </div>
+          <div class="card-tools">
+            <button class="btn btn-xs btn-ghost" id="btnRefreshAudio">Refresh Apps</button>
+            <button class="btn btn-xs btn-ghost" id="btnResetAudioSplit">Reset All Stereo</button>
+            <span class="drag-handle" title="Drag to reorder">::</span>
+          </div>
+        </div>
+
+        <div class="splitter-ear-map" id="splitterEarMap">
+          <div class="ear-lane ear-lane-left">
+            <div class="ear-lane-head"><span class="ear-dot left"></span>Left Earbud Only (L)</div>
+            <div class="ear-lane-chips" id="earLeftApps"><span class="micro-note">Shared stereo</span></div>
+          </div>
+          <div class="ear-lane ear-lane-both">
+            <div class="ear-lane-head"><span class="ear-dot both"></span>Balanced Stereo (L+R)</div>
+            <div class="ear-lane-chips" id="earBothApps"><span class="micro-note">Scanning active apps...</span></div>
+          </div>
+          <div class="ear-lane ear-lane-right">
+            <div class="ear-lane-head"><span class="ear-dot right"></span>Right Earbud Only (R)</div>
+            <div class="ear-lane-chips" id="earRightApps"><span class="micro-note">Shared stereo</span></div>
+          </div>
+        </div>
+
+        <div id="audioSessionsList" class="splitter-list"></div>
+
+        <div class="splitter-tip">
+          <strong>Split Guide:</strong>
+          For two YouTube streams, open Tab 1 in <em>Edge</em> (Left) and Tab 2 in <em>Chrome / Firefox</em> (Right). For Laptop + Mobile simultaneously, forward phone audio over USB (e.g. <code>scrcpy</code>) and route that app to <strong>Right</strong>.
+        </div>
+      </section>
+    </main>
+
+    <!-- Separate Bottom Developer Mode Section -->
+    <footer class="dev-dock" id="devDock" aria-label="Developer mode">
+      <div class="dev-dock-bar">
+        <div class="dev-dock-info">
+          <span class="badge-pill mono dev-badge">DEV MODE</span>
+          <span class="dev-dock-title">Protocol Inspector, Bitmaps &amp; Live Hardware Diagnostics</span>
+        </div>
+        <div class="inline-flex">
+          <button class="btn btn-sm btn-ghost" id="btnToggleDevMode" aria-expanded="false">
+            Open Developer Mode
+          </button>
+        </div>
+      </div>
+
+      <section class="dev-panel hidden" id="devPanel">
+        <div class="card-head">
+          <div>
+            <h2>Protocol Inspector &amp; Lab</h2>
+            <p class="card-sub">Live OPOv1 RFCOMM packet stream, capability bitmap &amp; safe diagnostic queries</p>
+          </div>
+          <div class="card-tools">
+            <label class="micro-toggle"><input type="checkbox" id="chkPauseLog" /> Pause</label>
+            <button class="btn btn-xs btn-ghost" id="btnClearLog">Clear</button>
+          </div>
+        </div>
+
+        <div class="dev-meta-grid" id="devMetaGrid">
+          <div class="dev-stat"><span class="sub-label">Product ID</span><span class="mono" id="devPid">064414</span></div>
+          <div class="dev-stat"><span class="sub-label">RFCOMM UUID</span><span class="mono">0000079A-...A5A5</span></div>
+          <div class="dev-stat"><span class="sub-label">Bitmap / Caps</span><span class="mono" id="devBitmap">--</span></div>
+          <div class="dev-stat"><span class="sub-label">Raw Wear L/R/C</span><span class="mono" id="devRawWear">--</span></div>
+        </div>
+
+        <div class="lab-controls">
+          <div class="quick-queries">
+            <button class="btn btn-xs btn-ghost" data-raw-cmd="0100" data-raw-pay="">0100 Bitmap</button>
+            <button class="btn btn-xs btn-ghost" data-raw-cmd="0103" data-raw-pay="">0103 ProductID</button>
+            <button class="btn btn-xs btn-ghost" data-raw-cmd="0105" data-raw-pay="">0105 Firmware</button>
+            <button class="btn btn-xs btn-ghost" data-raw-cmd="0106" data-raw-pay="">0106 Battery</button>
+            <button class="btn btn-xs btn-ghost" data-raw-cmd="0109" data-raw-pay="">0109 Wear</button>
+            <button class="btn btn-xs btn-ghost" data-raw-cmd="010C" data-raw-pay="01 01">010C ANC</button>
+            <button class="btn btn-xs btn-ghost" data-raw-cmd="0108" data-raw-pay="">0108 Gestures</button>
+            <button class="btn btn-xs btn-ghost" data-raw-cmd="0112" data-raw-pay="">0112 Devices</button>
+          </div>
+          <form id="rawSendForm" class="raw-form">
+            <input type="text" id="rawCmdInput" class="input-sm mono" placeholder="Cmd (e.g. 0106)" maxlength="6" />
+            <input type="text" id="rawPayloadInput" class="input-sm mono flex-1" placeholder="Payload hex (optional, e.g. 01 01) — 0x03xx OTA blocked" />
+            <button type="submit" class="btn btn-xs btn-primary">Send Frame</button>
+          </form>
+        </div>
+
+        <div id="packetLogStream" class="packet-log mono"></div>
+      </section>
+
+      <div class="legal-footer">
+        <strong>Legal &amp; Open-Source Interoperability Notice:</strong>
+        <strong>Hello Melody</strong> is a Rust rewrite with additional bridge/API work.
+        Credit to <a href="https://github.com/XYRDO/oneminus-buds" target="_blank" rel="noopener">XYRDO / OneMinus + Buds</a> for starting the original clean-room studio.
+        Independent MIT utility for local Bluetooth Classic RFCOMM on user-owned hardware — not affiliated with any OEM. Firmware flashing (<code>0x03xx</code>) is hard-blocked.
+      </div>
+    </footer>
+  </div>
+
+  <!-- Customization Drawer -->
+  <aside id="customizeDrawer" class="drawer hidden" aria-label="Dashboard customization">
+    <div class="drawer-backdrop" id="drawerBackdrop"></div>
+    <div class="drawer-panel">
+      <div class="drawer-head">
+        <h3>Customize Dashboard</h3>
+        <button class="btn-icon" id="btnCloseDrawer" aria-label="Close">&times;</button>
+      </div>
+
+      <div class="drawer-body">
+        <div class="drawer-section">
+          <div class="sub-label">Appearance &amp; Mode</div>
+          <div class="pill-row">
+            <button class="pill-btn" data-set-color-mode="dark">Dark Liquid Glass</button>
+            <button class="pill-btn" data-set-color-mode="light">Light Liquid Glass</button>
+          </div>
+          <div class="pill-row">
+            <button class="pill-btn" data-set-ui-mode="full">Full Studio UI</button>
+            <button class="pill-btn" data-set-ui-mode="clean">Clean UI</button>
+          </div>
+          <div class="feature-row mt-12">
+            <div>
+              <div class="feature-title">OneMinus (1-) Custom Cursor</div>
+              <div class="feature-desc">Precision obsidian &amp; crimson studio pointer</div>
+            </div>
+            <label class="switch-sm">
+              <input type="checkbox" id="chkCustomCursor" checked />
+              <span class="slider"></span>
+            </label>
+          </div>
+        </div>
+
+        <div class="drawer-section">
+          <div class="sub-label">Software Updates &amp; Version</div>
+          <div class="feature-row">
+            <div>
+              <div class="feature-title" id="drawerVersionTitle">Hello Melody v0.1.0</div>
+              <div class="feature-desc">Rust rewrite · credit to XYRDO for starting OneMinus + Buds</div>
+              <div class="feature-desc" id="drawerUpdateText">Checks GitHub Releases cleanly (zero telemetry)</div>
+            </div>
+            <button class="btn btn-xs btn-primary" id="btnCheckUpdates">Check</button>
+          </div>
+        </div>
+
+        <div class="drawer-section">
+          <div class="sub-label">Accent Theme</div>
+          <div class="theme-swatches" id="themeSwatches">
+            <button class="swatch" data-set-theme="crimson" style="--sw:#ff3b5c">Crimson</button>
+            <button class="swatch" data-set-theme="cyan" style="--sw:#22d3ee">Studio Cyan</button>
+            <button class="swatch" data-set-theme="emerald" style="--sw:#10b981">Emerald</button>
+            <button class="swatch" data-set-theme="amber" style="--sw:#f59e0b">Amber</button>
+            <button class="swatch" data-set-theme="violet" style="--sw:#a855f7">Violet</button>
+          </div>
+        </div>
+
+        <div class="drawer-section">
+          <div class="sub-label">Layout Density</div>
+          <div class="pill-row">
+            <button class="pill-btn" data-set-density="comfort">Comfortable</button>
+            <button class="pill-btn" data-set-density="compact">Compact</button>
+          </div>
+        </div>
+
+        <div class="drawer-section">
+          <div class="sub-label">Visible Cards &amp; Order</div>
+          <p class="micro-note">Toggle cards on/off or drag cards directly on the dashboard.</p>
+          <div id="widgetToggles" class="widget-toggle-list"></div>
+        </div>
+
+        <div class="drawer-section">
+          <div class="sub-label">Bluetooth Target Device</div>
+          <div class="inline-flex">
+            <select id="btDeviceSelect" class="input-sm flex-1"></select>
+            <button class="btn btn-xs btn-primary" id="btnSwitchTarget">Connect</button>
+          </div>
+        </div>
+
+        <div class="drawer-section">
+          <div class="sub-label">Keyboard Shortcuts</div>
+          <div class="shortcut-list">
+            <div><kbd>1</kbd> ANC Deep</div>
+            <div><kbd>2</kbd> Transparency</div>
+            <div><kbd>3</kbd> Noise Control Off</div>
+            <div><kbd>G</kbd> Toggle Game Mode</div>
+            <div><kbd>R</kbd> Refresh Telemetry</div>
+          </div>
+        </div>
+
+        <div class="drawer-section">
+          <button class="btn btn-sm btn-ghost w-full" id="btnResetLayout">Reset Layout &amp; Defaults</button>
+        </div>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Toast Stack -->
+  <div id="toastStack" class="toast-stack"></div>
+
+  <script type="module" src="/app.js?v=1.2.2"></script>
+</body>
+</html>
