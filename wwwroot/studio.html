@@ -1,0 +1,2589 @@
+<!doctype html>
+<!--
+  Hello Melody — Studio EQ design  ·  "Music first, EQ focused" (studio poster / record sleeve)
+
+  Concept
+    The sound is the hero. The first viewport is the wordmark set huge in expanded
+    Archivo, cut straight through by a full-width, live, editable 10-band EQ curve in
+    vermilion, with a quiet fake spectrum analyser breathing behind it. Presets sit
+    under it as big typographic tabs, numbered like a tracklist (A-side built-ins,
+    B-side custom slots on the buds). Drag the curve and it copies into a custom slot.
+    Below the fold every section is a "track": EQ studio first (slots, Quick Curves,
+    BassWave as a big dial), then scenes, noise control, power, touch,
+    features + paired hosts, Ear Splitter. Developer dock and Customize drawer last.
+
+  Fonts (Google Fonts)
+    Archivo (variable wdth 62..125, wght 100..900)  — wordmark at wdth 125, headlines
+    Hanken Grotesk (400..700)                       — UI text
+    IBM Plex Mono (400, 500)                        — Hz, dB, hex, telemetry
+
+  Palette / accent hexes
+    Dark (default)  ink #0B1420 → midnight teal #0E2A33, text ice #E6F1F7, muted #8FA6B4
+    Light           grey-blue paper #D9E1E7, ink text #0B1420
+    Accents (dark / light value)
+      Vermilion   #FF5A1F / #E2440B   (default curve + accent)
+      Ice blue    #8FD3FF / #1F6FA8
+      Acid yellow #D9F23A / #6F7D00
+      Mint        #4FE3B0 / #0E8A62
+      White       #F4F7FA / #0B1420
+
+  Motion: connection pill pulse, ANC switch thumb + field rings, EQ curve morph
+  (requestAnimationFrame), spectrum analyser. All reduced or
+  stopped under prefers-reduced-motion.
+
+  Data: bridge.js (window.HMBridge) decides the mode at load.
+    live : served by the Hello Melody Rust bridge. State comes from the WebSocket and is
+           mapped into the page in applyLive(); every action POSTs to /api/*. Endpoints the
+           bridge does not have yet answer "missing" and the control reverts with a toast.
+           No fake timers, drift or packets; unknown values show "--".
+    demo : file://, a static host, ?demo, or the bridge is down at load. The built-in mock
+           data runs as before (drift, reconnect blip, fake log) and toasts end in "(mock)".
+  No earbud firmware/OTA UI; raw 03xx commands are refused client-side.
+  Started by XYRDO / OneMinus + Buds; Hello Melody is the Rust rewrite UI.
+-->
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hello Melody — Studio EQ</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,100..900&family=Hanken+Grotesk:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{
+  --ink:#0B1420; --ink2:#0E2A33;
+  --bg:#0B1420; --bg-2:#0E2A33;
+  --text:#E6F1F7; --muted:#8FA6B4; --faint:rgba(230,241,247,.38);
+  --line:rgba(230,241,247,.12); --line-2:rgba(230,241,247,.22);
+  --surface:rgba(230,241,247,.035); --surface-2:rgba(230,241,247,.07);
+  --accent:#FF5A1F; --on-accent:#0B1420;
+  --good:#4FE3B0; --warn:#FFC24A; --bad:#FF6B6B;
+  --spec:230,241,247;
+  --grain-op:.09;
+  --d:1;
+  --display:"Archivo", "Hanken Grotesk", sans-serif;
+  --ui:"Hanken Grotesk", "Archivo", sans-serif;
+  --mono:"IBM Plex Mono", ui-monospace, monospace;
+  --radius:14px;
+  --header-h:56px;
+  color-scheme:dark;
+}
+html[data-theme="light"]{
+  --bg:#D9E1E7; --bg-2:#C6D2DB;
+  --text:#0B1420; --muted:#4A5B68; --faint:rgba(11,20,32,.42);
+  --line:rgba(11,20,32,.14); --line-2:rgba(11,20,32,.26);
+  --surface:rgba(255,255,255,.38); --surface-2:rgba(255,255,255,.62);
+  --on-accent:#FFFFFF;
+  --good:#0E8A62; --warn:#9A6400; --bad:#C2302F;
+  --spec:11,20,32;
+  --grain-op:.13;
+  color-scheme:light;
+}
+html[data-density="compact"]{ --d:.6; --radius:10px; }
+*{box-sizing:border-box}
+html{scroll-behavior:smooth; -webkit-text-size-adjust:100%}
+body{
+  margin:0; min-height:100vh; overflow-x:hidden;
+  font-family:var(--ui); font-size:15px; line-height:1.5; color:var(--text);
+  background:
+    radial-gradient(1100px 620px at 88% -8%, color-mix(in srgb, var(--bg-2) 92%, transparent), transparent 70%),
+    radial-gradient(900px 600px at -10% 38%, color-mix(in srgb, var(--accent) 9%, transparent), transparent 70%),
+    radial-gradient(800px 500px at 110% 85%, color-mix(in srgb, var(--bg-2) 80%, transparent), transparent 70%),
+    linear-gradient(180deg, var(--bg) 0%, var(--bg-2) 55%, var(--bg) 100%);
+  background-attachment:fixed;
+  padding-bottom:56px;
+}
+body::before{
+  content:""; position:fixed; inset:0; pointer-events:none; z-index:0; opacity:var(--grain-op); mix-blend-mode:overlay;
+  background-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='220' height='220'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 .5  0 0 0 0 .5  0 0 0 0 .5  0 0 0 1.4 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
+}
+body.cursor-hm, body.cursor-hm *{
+  cursor:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='28' height='28' viewBox='0 0 28 28'><circle cx='14' cy='14' r='10' fill='none' stroke='%23FF5A1F' stroke-width='2'/><path d='M7 15 Q10.5 8 14 14 T21 13' fill='none' stroke='%23E6F1F7' stroke-width='2' stroke-linecap='round'/></svg>") 14 14, auto;
+}
+body.cursor-hm button, body.cursor-hm a, body.cursor-hm [role=slider], body.cursor-hm select, body.cursor-hm input{
+  cursor:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='28' height='28' viewBox='0 0 28 28'><circle cx='14' cy='14' r='10' fill='%23FF5A1F' fill-opacity='.25' stroke='%23FF5A1F' stroke-width='2'/><circle cx='14' cy='14' r='3' fill='%23FF5A1F'/></svg>") 14 14, pointer;
+}
+.wrap{position:relative; z-index:1; width:100%; max-width:1340px; margin:0 auto; padding:0 clamp(16px, 4vw, 48px)}
+button, input, select{font:inherit; color:inherit}
+a{color:inherit}
+:focus{outline:none}
+:focus-visible{outline:2px solid var(--accent); outline-offset:3px; border-radius:6px}
+.sr{position:absolute!important; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap}
+.mono{font-family:var(--mono); font-feature-settings:"zero" 1}
+[hidden]{display:none!important}
+
+/* ---------- top label + header ---------- */
+.proto-label{
+  position:relative; z-index:3; font-family:var(--mono); font-size:11px; letter-spacing:.14em; text-transform:uppercase;
+  color:var(--muted); border-bottom:1px solid var(--line); background:color-mix(in srgb, var(--bg) 70%, transparent);
+}
+.proto-label .wrap{display:flex; justify-content:space-between; gap:12px; padding-top:6px; padding-bottom:6px}
+.proto-label b{color:var(--text); font-weight:500}
+.appbar{
+  position:sticky; top:0; z-index:40; height:var(--header-h);
+  background:color-mix(in srgb, var(--bg) 78%, transparent); backdrop-filter:blur(14px) saturate(1.2);
+  border-bottom:1px solid var(--line);
+}
+.appbar .wrap{height:100%; display:flex; align-items:center; gap:14px}
+.brand{display:flex; align-items:center; gap:10px; min-width:0; flex:0 1 auto}
+.brand-mark{width:28px; height:28px; flex:none}
+.brand-txt{min-width:0; display:flex; flex-direction:column; line-height:1.15}
+.brand-name{font-weight:700; font-size:14px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+.brand-badge{font-family:var(--mono); font-size:11px; color:var(--muted); white-space:nowrap}
+.pill{
+  display:inline-flex; align-items:center; gap:8px; height:28px; padding:0 12px 0 10px; border-radius:99px;
+  border:1px solid var(--line-2); font-size:12.5px; font-weight:600; white-space:nowrap; flex:none;
+}
+.pill .dot{position:relative; width:8px; height:8px; border-radius:50%; background:var(--good)}
+.pill .dot::after{content:""; position:absolute; inset:-4px; border-radius:50%; border:2px solid var(--good); opacity:0}
+.pill[data-state="connected"] .dot::after{animation:ripple 2.2s cubic-bezier(.2,.6,.3,1) infinite}
+.pill[data-state="reconnecting"] .dot{background:var(--warn); animation:blink .8s steps(2) infinite}
+.pill[data-state="reconnecting"] .dot::after{border-color:var(--warn); border-right-color:transparent; opacity:1; animation:spin .9s linear infinite}
+.pill[data-state="disconnected"] .dot{background:var(--bad)}
+@keyframes ripple{0%{transform:scale(.6); opacity:.9}100%{transform:scale(2.1); opacity:0}}
+@keyframes blink{50%{opacity:.35}}
+@keyframes spin{to{transform:rotate(360deg)}}
+.toolbar{margin-left:auto; display:flex; gap:6px; overflow-x:auto; scrollbar-width:none; min-width:0; padding:4px 2px}
+.toolbar::-webkit-scrollbar{display:none}
+.tbtn{
+  display:inline-flex; align-items:center; gap:7px; height:34px; padding:0 11px; border-radius:9px; flex:none;
+  background:transparent; border:1px solid transparent; color:var(--text); font-size:13px; font-weight:600; cursor:pointer;
+}
+.tbtn:hover{background:var(--surface-2); border-color:var(--line)}
+.tbtn[aria-pressed="true"]{border-color:var(--accent); color:var(--accent)}
+.tbtn.primary{background:var(--accent); color:var(--on-accent)}
+.tbtn.primary:hover{filter:brightness(1.08); background:var(--accent)}
+.tbtn kbd{font-family:var(--mono); font-size:10.5px; border:1px solid var(--line-2); border-radius:4px; padding:0 4px; color:var(--muted)}
+.ic{display:inline-flex; width:17px; height:17px; flex:none}
+.ic svg{width:100%; height:100%; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round}
+@media (max-width:900px){ .tbtn .lbl, .tbtn kbd{display:none} .tbtn{padding:0 9px} .brand-badge{display:none} }
+@media (max-width:560px){ .pill .pill-txt{display:none} .pill{padding:0 9px} }
+
+/* ---------- hero ---------- */
+.hero{position:relative; min-height:calc(100svh - var(--header-h) - 30px); display:flex; flex-direction:column; padding-top:18px; padding-bottom:22px}
+.hero-meta{display:flex; justify-content:space-between; align-items:baseline; gap:16px; flex-wrap:wrap;
+  font-family:var(--mono); font-size:12px; color:var(--muted); letter-spacing:.04em}
+.hero-meta .now b{color:var(--text); font-weight:500}
+.hero-meta .side{text-transform:uppercase; letter-spacing:.16em}
+.hero-stage{position:relative; flex:1 1 auto; min-height:clamp(300px, 54vh, 600px); margin:10px calc(-1 * clamp(16px, 4vw, 48px)) 0}
+.spectrum{position:absolute; inset:0; width:100%; height:100%; display:block}
+.wordmark{
+  position:absolute; inset:0; margin:0; padding:0 clamp(16px, 4vw, 48px);
+  display:flex; flex-direction:column; justify-content:center; pointer-events:none; user-select:none;
+  font-family:var(--display); font-stretch:125%; font-variation-settings:"wdth" 125; font-weight:850;
+  font-size:clamp(50px, 13.6vw, 200px); line-height:.86; letter-spacing:-.035em; color:var(--text);
+}
+.wordmark .w1{align-self:flex-start}
+.wordmark .w2{align-self:flex-end; color:transparent; -webkit-text-stroke:clamp(1.2px, .16vw, 2.4px) var(--text)}
+.hero-eq{position:absolute; inset:0; width:100%; height:100%; display:block; touch-action:pan-y; overflow:visible}
+.hero-eq.dragging, .studio-eq.dragging{cursor:ns-resize}
+.cv-grid line{stroke:var(--line); stroke-width:1}
+.cv-grid line.zero{stroke:var(--line-2); stroke-dasharray:2 5}
+.cv-grid line.band{stroke-dasharray:1 6}
+.cv-axis text{font-family:var(--mono); font-size:11px; fill:var(--muted)}
+.cv-line{fill:none; stroke:var(--accent); stroke-width:3.5; stroke-linecap:round; filter:drop-shadow(0 0 10px color-mix(in srgb, var(--accent) 55%, transparent))}
+.cv-halo{fill:none; stroke:var(--bg); stroke-width:12; stroke-linecap:round; opacity:.85}
+.studio-eq .cv-halo{opacity:0}
+.cv-area{pointer-events:none}
+.handle{cursor:ns-resize; touch-action:none}
+.handle .hit{fill:transparent}
+.handle .dot{fill:var(--bg); stroke:var(--accent); stroke-width:2.5; transition:r .15s}
+.handle:hover .dot, .handle:focus-visible .dot, .handle.drag .dot{fill:var(--accent)}
+.handle:focus-visible{outline:none}
+.handle:focus-visible .hit{stroke:var(--accent); stroke-width:1.5; stroke-dasharray:3 3}
+.handle .val{font-family:var(--mono); font-size:12px; fill:var(--text); paint-order:stroke; stroke:var(--bg); stroke-width:4px}
+.hero-eq .handle .val{opacity:0; transition:opacity .15s}
+.hero-eq .handle:hover .val, .hero-eq .handle:focus-visible .val, .hero-eq .handle.drag .val{opacity:1}
+.hero-eq .cv-axis text{font-size:12px; letter-spacing:.06em}
+.hero-foot{display:flex; flex-direction:column; gap:10px; margin-top:6px}
+.hero-tabs{display:flex; flex-wrap:wrap; gap:4px 28px; align-items:baseline}
+.htab{
+  background:none; border:0; padding:4px 0 6px; cursor:pointer; position:relative; color:var(--faint);
+  font-family:var(--display); font-stretch:112%; font-variation-settings:"wdth" 112; font-weight:700;
+  font-size:clamp(22px, 3.2vw, 44px); letter-spacing:-.02em; line-height:1.05; transition:color .2s;
+}
+.htab sup{font-family:var(--mono); font-size:11px; font-weight:500; letter-spacing:.08em; vertical-align:top; margin-right:6px; position:relative; top:.5em; color:var(--muted)}
+.htab:hover{color:var(--text)}
+.htab[aria-checked="true"]{color:var(--text)}
+.htab[aria-checked="true"]::after{content:""; position:absolute; left:0; right:0; bottom:0; height:3px; border-radius:2px; background:var(--accent)}
+.htab.slot{font-style:italic}
+.htab .dirty{display:inline-block; width:7px; height:7px; border-radius:50%; background:var(--accent); margin-left:6px; vertical-align:super}
+.hero-hint{margin:0; font-size:13px; color:var(--muted); display:flex; flex-wrap:wrap; gap:6px 18px}
+.hero-hint .k{font-family:var(--mono); font-size:11.5px}
+@media (max-width:640px){ .hero{min-height:auto} .hero-stage{min-height:340px} .hero-tabs{gap:2px 18px} }
+
+/* ---------- notices ---------- */
+.notices{display:grid; gap:10px; padding-bottom:12px}
+.notice{
+  display:flex; align-items:center; gap:12px; flex-wrap:wrap; padding:12px 14px; border-radius:var(--radius);
+  border:1px solid var(--line); background:var(--surface); font-size:14px;
+}
+.notice .ic{color:var(--warn)}
+.notice.update .ic{color:var(--accent)}
+.notice .msg{flex:1 1 220px; min-width:0}
+.notice .msg b{font-weight:700}
+.notice .acts{display:flex; gap:8px; align-items:center; flex-wrap:wrap}
+.notes-list{flex-basis:100%; margin:4px 0 0; padding-left:20px; color:var(--muted); font-size:13px}
+
+/* ---------- sections ---------- */
+.sec{
+  display:grid; grid-template-columns:minmax(200px, 290px) minmax(0, 1fr); gap:calc(48px * var(--d)) clamp(24px, 4vw, 64px);
+  padding:calc(76px * var(--d)) 0; border-top:1px solid var(--line);
+}
+.sec-head{position:relative; align-self:start; position:sticky; top:calc(var(--header-h) + 24px)}
+.sec-no{display:block; font-family:var(--display); font-stretch:125%; font-variation-settings:"wdth" 125; font-weight:800;
+  font-size:56px; line-height:1; color:transparent; -webkit-text-stroke:1.4px var(--accent); letter-spacing:-.03em; margin-bottom:12px}
+.sec-head h2{margin:0 0 8px; font-family:var(--display); font-stretch:110%; font-variation-settings:"wdth" 110; font-weight:750; font-size:clamp(26px, 2.6vw, 36px); line-height:1.05; letter-spacing:-.02em}
+.sec-head h2:focus-visible{outline-offset:6px}
+.sec-head p{margin:0; color:var(--muted); font-size:14.5px; max-width:32ch}
+.sec-body{min-width:0; display:grid; gap:calc(18px * var(--d)); align-content:start}
+@media (max-width:860px){
+  .sec{grid-template-columns:1fr; gap:18px; padding:calc(52px * var(--d)) 0}
+  .sec-head{position:static}
+  .sec-no{font-size:40px; margin-bottom:6px}
+}
+.card{border:1px solid var(--line); background:var(--surface); border-radius:var(--radius); padding:calc(20px * var(--d)); min-width:0}
+.card h3{margin:0 0 12px; font-size:12px; font-family:var(--mono); font-weight:500; text-transform:uppercase; letter-spacing:.14em; color:var(--muted); display:flex; align-items:center; gap:10px; justify-content:space-between; flex-wrap:wrap}
+.grid-2{display:grid; grid-template-columns:repeat(2, minmax(0,1fr)); gap:calc(18px * var(--d))}
+.grid-3{display:grid; grid-template-columns:repeat(3, minmax(0,1fr)); gap:calc(18px * var(--d))}
+@media (max-width:1100px){ .grid-3{grid-template-columns:repeat(2, minmax(0,1fr))} }
+@media (max-width:700px){ .grid-2, .grid-3{grid-template-columns:1fr} }
+
+/* buttons + chips + inputs */
+.btn{
+  display:inline-flex; align-items:center; justify-content:center; gap:7px; min-height:36px; padding:0 14px; border-radius:10px;
+  border:1px solid var(--line-2); background:var(--surface); color:var(--text); font-size:13.5px; font-weight:600; cursor:pointer; white-space:nowrap;
+}
+.btn:hover:not(:disabled){border-color:var(--text)}
+.btn:disabled{opacity:.42; cursor:not-allowed}
+.btn.primary{background:var(--accent); border-color:var(--accent); color:var(--on-accent)}
+.btn.primary:hover:not(:disabled){filter:brightness(1.08); border-color:var(--accent)}
+.btn.ghost{background:transparent; border-color:transparent}
+.btn.ghost:hover:not(:disabled){border-color:var(--line-2)}
+.btn.danger{color:var(--bad)}
+.btn.danger.armed{background:var(--bad); border-color:var(--bad); color:#fff}
+.btn.sm{min-height:30px; padding:0 10px; font-size:12.5px; border-radius:8px}
+.iconbtn{width:32px; height:32px; padding:0; border-radius:8px; display:inline-grid; place-items:center; background:transparent; border:1px solid transparent; color:var(--muted); cursor:pointer}
+.iconbtn:hover{border-color:var(--line-2); color:var(--text)}
+.chips{display:flex; flex-wrap:wrap; gap:8px}
+.chip{
+  min-height:34px; padding:0 13px; border-radius:99px; border:1px solid var(--line-2); background:transparent; color:var(--text);
+  font-size:13px; font-weight:600; cursor:pointer; white-space:nowrap;
+}
+.chip:hover{border-color:var(--text)}
+.chip[aria-checked="true"], .chip[aria-pressed="true"]{background:var(--text); color:var(--bg); border-color:var(--text)}
+.chip:disabled{opacity:.4; cursor:not-allowed}
+a.chip{text-decoration:none; display:inline-flex; align-items:center}
+.designsw{color:var(--accent); text-decoration:none; border-bottom:1px solid currentColor; white-space:nowrap}
+.field{display:grid; gap:6px; font-size:12.5px; color:var(--muted)}
+.input, .select{
+  width:100%; min-height:38px; padding:0 12px; border-radius:10px; border:1px solid var(--line-2); background:var(--surface-2); color:var(--text); font-size:14px;
+}
+.select{appearance:none; padding-right:32px; background-image:linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%);
+  background-position:calc(100% - 17px) 55%, calc(100% - 12px) 55%; background-size:5px 5px; background-repeat:no-repeat}
+.select option{background:var(--bg); color:var(--text)}
+.input:focus-visible, .select:focus-visible{outline-offset:1px}
+.badge{display:inline-flex; align-items:center; height:20px; padding:0 8px; border-radius:6px; font-family:var(--mono); font-size:10.5px; letter-spacing:.06em; text-transform:uppercase; border:1px solid var(--line-2); color:var(--muted); white-space:nowrap}
+.badge.acc{border-color:var(--accent); color:var(--accent)}
+.badge.good{border-color:var(--good); color:var(--good)}
+.badge.warn{border-color:var(--warn); color:var(--warn)}
+.muted{color:var(--muted)}
+.small{font-size:12.5px}
+
+/* switch */
+.switch{position:relative; width:46px; height:26px; border-radius:99px; border:1px solid var(--line-2); background:var(--surface-2); cursor:pointer; flex:none; padding:0; transition:background .25s, border-color .25s}
+.switch::after{content:""; position:absolute; top:3px; left:3px; width:18px; height:18px; border-radius:50%; background:var(--muted); transition:transform .3s cubic-bezier(.3,1.4,.5,1), background .25s}
+.switch[aria-checked="true"]{background:var(--accent); border-color:var(--accent)}
+.switch[aria-checked="true"]::after{transform:translateX(20px); background:var(--on-accent)}
+.switch:disabled{opacity:.4; cursor:not-allowed}
+
+/* segmented */
+.seg{position:relative; display:inline-grid; grid-auto-flow:column; grid-auto-columns:1fr; padding:4px; border-radius:12px; border:1px solid var(--line-2); background:var(--surface); max-width:100%}
+.seg button{position:relative; z-index:1; min-height:34px; padding:0 14px; border:0; background:none; border-radius:9px; font-size:13px; font-weight:600; cursor:pointer; color:var(--muted); white-space:nowrap; transition:color .25s}
+.seg button[aria-checked="true"]{color:var(--on-accent)}
+.seg .seg-thumb{position:absolute; z-index:0; top:4px; bottom:4px; left:0; width:0; border-radius:9px; background:var(--accent); transition:transform .5s cubic-bezier(.3,1.35,.45,1), width .5s cubic-bezier(.3,1.35,.45,1)}
+.seg.plain button[aria-checked="true"]{color:var(--bg); background:var(--text)}
+
+/* ---------- EQ studio ---------- */
+.studio-curve{padding:calc(14px * var(--d)) calc(14px * var(--d)) 8px}
+.studio-eq{display:block; width:100%; height:clamp(220px, 26vw, 320px); touch-action:pan-y; overflow:visible}
+.bands{display:grid; gap:4px; margin:8px 0 0; padding-left:34px; padding-right:12px}
+.band{display:grid; justify-items:center; gap:4px; min-width:0}
+.band output{font-family:var(--mono); font-size:11.5px; color:var(--text)}
+.band label{font-family:var(--mono); font-size:10.5px; color:var(--muted)}
+.vrange{writing-mode:vertical-lr; direction:rtl; width:24px; height:96px; margin:0; accent-color:var(--accent); cursor:ns-resize}
+@media (max-width:560px){ .bands{padding-left:0; padding-right:0} .vrange{height:80px; width:20px} .band output{font-size:10px} }
+.eq-head{display:flex; gap:14px; align-items:center; justify-content:space-between; flex-wrap:wrap}
+.eq-title{font-family:var(--display); font-stretch:112%; font-variation-settings:"wdth" 112; font-weight:750; font-size:24px; letter-spacing:-.01em}
+.eq-title small{font-family:var(--mono); font-weight:400; font-size:11.5px; color:var(--muted); letter-spacing:.04em; margin-left:8px}
+.slot-list{display:grid; gap:6px; margin:10px 0 12px}
+.slot{
+  display:flex; align-items:center; gap:10px; width:100%; min-height:44px; padding:0 12px; border-radius:10px; text-align:left;
+  border:1px solid var(--line); background:transparent; cursor:pointer; font-size:14px; font-weight:600;
+}
+.slot:hover{border-color:var(--line-2)}
+.slot[aria-checked="true"]{border-color:var(--accent); background:color-mix(in srgb, var(--accent) 10%, transparent)}
+.slot .n{font-family:var(--mono); font-size:11px; color:var(--muted); width:22px}
+.slot .nm{flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.slot svg{width:64px; height:20px; flex:none}
+.slot svg path{fill:none; stroke:var(--accent); stroke-width:1.6}
+.slot .dirty-tag{font-family:var(--mono); font-size:10px; color:var(--accent); text-transform:uppercase; letter-spacing:.08em}
+.row{display:flex; gap:8px; flex-wrap:wrap; align-items:center}
+.qc-list{display:grid; gap:8px}
+.qc{
+  display:grid; grid-template-columns:1fr 84px; align-items:center; gap:10px; min-height:48px; padding:6px 12px; border-radius:10px;
+  border:1px solid var(--line); background:transparent; cursor:pointer; text-align:left; font-weight:600; font-size:14px;
+}
+.qc:hover{border-color:var(--accent)}
+.qc svg{width:84px; height:26px}
+.qc svg path{fill:none; stroke:var(--text); stroke-width:1.5; opacity:.8}
+.qc small{display:block; font-family:var(--mono); font-weight:400; font-size:10.5px; color:var(--muted)}
+.dial-card{display:grid; justify-items:center; gap:10px}
+.dial{width:min(240px, 100%); height:auto; aspect-ratio:1; touch-action:none; cursor:grab; display:block}
+.dial:focus-visible{outline:none}
+.dial:focus-visible .dial-face{stroke:var(--accent); stroke-width:2}
+.dial-face{fill:var(--surface-2); stroke:var(--line-2)}
+.dial-track{fill:none; stroke:var(--line-2); stroke-width:10; stroke-linecap:round}
+.dial-fill{fill:none; stroke:var(--accent); stroke-width:10; stroke-linecap:round}
+.dial-tick{stroke:var(--muted); stroke-width:1.2}
+.dial-tick.major{stroke:var(--text); stroke-width:2}
+.dial-lab{font-family:var(--mono); font-size:10px; fill:var(--muted)}
+.dial-pointer{stroke:var(--accent); stroke-width:4; stroke-linecap:round}
+.dial-knob{fill:var(--bg); stroke:var(--line-2)}
+.dial-val{font-family:var(--display); font-stretch:125%; font-variation-settings:"wdth" 125; font-weight:800; font-size:44px; fill:var(--text)}
+.dial-sub{font-family:var(--mono); font-size:10px; letter-spacing:.16em; fill:var(--muted); text-transform:uppercase}
+.dial-wrap.off .dial{opacity:.38; filter:grayscale(1)}
+.dial-row{display:flex; align-items:center; gap:10px; font-size:13.5px; font-weight:600}
+
+/* ---------- scenes ---------- */
+.scenes{display:grid; grid-template-columns:repeat(auto-fill, minmax(210px, 1fr)); gap:12px}
+.scene{position:relative; display:grid; gap:6px; align-content:start; text-align:left; padding:16px 16px 14px; min-height:118px; border-radius:var(--radius);
+  border:1px solid var(--line); background:var(--surface); cursor:pointer; overflow:hidden}
+.scene:hover{border-color:var(--line-2)}
+.scene[aria-pressed="true"]{border-color:var(--accent)}
+.scene[aria-pressed="true"]::before{content:""; position:absolute; left:0; top:0; bottom:0; width:4px; background:var(--accent)}
+.scene .sn{font-family:var(--display); font-stretch:108%; font-variation-settings:"wdth" 108; font-weight:700; font-size:18px; line-height:1.15; padding-right:28px}
+.scene .ss{font-family:var(--mono); font-size:11px; color:var(--muted); line-height:1.6}
+.scene-wrap{position:relative}
+.scene-del{position:absolute; top:8px; right:8px; z-index:2}
+.scene-new{display:flex; gap:8px; flex-wrap:wrap; align-items:center}
+.scene-new .input{max-width:280px; flex:1 1 180px}
+
+/* ---------- noise ---------- */
+.anc-top{display:grid; grid-template-columns:minmax(0,1fr) 150px; gap:18px; align-items:center}
+@media (max-width:560px){ .anc-top{grid-template-columns:1fr} .anc-field{justify-self:center} }
+.anc-seg{width:100%}
+.anc-seg button{padding:0 8px}
+@media (max-width:480px){ .anc-seg button{font-size:12px} }
+.anc-field{width:150px; height:150px}
+.anc-field circle{fill:none; stroke:var(--text); stroke-width:1.3; transform-box:fill-box; transform-origin:center; transition:transform .7s cubic-bezier(.3,1.3,.5,1), opacity .5s, stroke-dasharray .5s}
+.anc-field .core{fill:var(--accent); stroke:none}
+.anc-field[data-mode="nc"] .r1{transform:scale(.55); opacity:.9}
+.anc-field[data-mode="nc"] .r2{transform:scale(.45); opacity:.55}
+.anc-field[data-mode="nc"] .r3{transform:scale(.36); opacity:.25}
+.anc-field[data-mode="off"] .r1{transform:scale(.8); opacity:.5}
+.anc-field[data-mode="off"] .r2{transform:scale(.8); opacity:.3}
+.anc-field[data-mode="off"] .r3{transform:scale(.8); opacity:.15}
+.anc-field[data-mode="transparency"] circle:not(.core){stroke-dasharray:3 6}
+.anc-field[data-mode="transparency"] .r1{transform:scale(1); opacity:.8}
+.anc-field[data-mode="transparency"] .r2{transform:scale(1.25); opacity:.5}
+.anc-field[data-mode="transparency"] .r3{transform:scale(1.5); opacity:.3}
+.anc-field[data-mode="nc"] .spin{animation:spin 14s linear infinite; transform-box:view-box; transform-origin:75px 75px}
+.checks{display:flex; flex-wrap:wrap; gap:8px 18px}
+.check{display:inline-flex; align-items:center; gap:8px; font-size:14px; cursor:pointer}
+.check input{width:18px; height:18px; accent-color:var(--accent); margin:0}
+.fit-res{display:grid; grid-template-columns:repeat(2, minmax(0,1fr)); gap:10px; margin-top:12px}
+.fit-res div{border:1px solid var(--line); border-radius:10px; padding:10px 12px; font-size:13.5px}
+.fit-res b{display:block; font-family:var(--mono); font-weight:500; font-size:11px; color:var(--muted); text-transform:uppercase; letter-spacing:.1em}
+
+/* ---------- power ---------- */
+.meters{display:grid; gap:14px}
+.meter{display:grid; grid-template-columns:96px minmax(0,1fr) 64px; gap:14px; align-items:center}
+.meter .who{font-weight:700; font-size:15px; line-height:1.2}
+.meter .who small{display:block; font-family:var(--mono); font-weight:400; font-size:11px; color:var(--muted)}
+.cells{display:grid; grid-template-columns:repeat(20, 1fr); gap:3px; height:22px}
+.cells i{border-radius:2px; background:var(--line); transition:background .4s}
+.cells i.on{background:var(--text)}
+.cells i.on.hi{background:var(--accent)}
+.meter .pct{font-family:var(--display); font-stretch:120%; font-variation-settings:"wdth" 120; font-weight:750; font-size:26px; text-align:right; line-height:1}
+.meter .flags{grid-column:2 / 4; display:flex; gap:6px; flex-wrap:wrap; margin-top:-6px}
+@media (max-width:480px){ .meter{grid-template-columns:72px minmax(0,1fr) 52px; gap:10px} .meter .pct{font-size:20px} }
+.hw{display:flex; flex-wrap:wrap; gap:6px 24px; font-family:var(--mono); font-size:12px; color:var(--muted)}
+.hw b{color:var(--text); font-weight:500}
+.stale{opacity:.5}
+
+/* ---------- touch ---------- */
+.ttable{display:grid; gap:0}
+.trow{display:grid; grid-template-columns:minmax(140px, 1fr) minmax(0,1.3fr) minmax(0,1.3fr); gap:12px; align-items:center; padding:12px 0; border-bottom:1px solid var(--line)}
+.trow:last-child{border-bottom:0}
+.trow.head{padding-top:0; font-family:var(--mono); font-size:11px; text-transform:uppercase; letter-spacing:.12em; color:var(--muted)}
+.trow .g{font-weight:700}
+.trow .g small{display:block; font-weight:400; font-size:12px; color:var(--muted)}
+.fixed{font-size:13.5px; color:var(--muted); padding:0 12px; min-height:38px; display:flex; align-items:center; border:1px dashed var(--line-2); border-radius:10px}
+@media (max-width:620px){
+  .trow{grid-template-columns:1fr 1fr} .trow .g{grid-column:1 / -1} .trow.head{display:none}
+  .trow .lr-lab{display:block}
+}
+.lr-lab{display:none; font-family:var(--mono); font-size:10.5px; color:var(--muted); margin-bottom:4px}
+
+/* ---------- features + hosts ---------- */
+.feat{display:flex; gap:14px; align-items:center; justify-content:space-between; padding:14px 0; border-bottom:1px solid var(--line)}
+.feat:last-child{border-bottom:0}
+.feat .t{font-weight:700; font-size:14.5px; display:flex; gap:8px; align-items:center; flex-wrap:wrap}
+.feat .dsc{font-size:13px; color:var(--muted)}
+.hosts{display:grid; gap:8px}
+.host{border:1px solid var(--line); border-radius:12px; padding:12px 14px; display:grid; grid-template-columns:38px minmax(0,1fr) auto; gap:12px; align-items:center}
+.host.on{border-color:var(--line-2); background:var(--surface-2)}
+.host .hic{width:38px; height:38px; border-radius:10px; display:grid; place-items:center; border:1px solid var(--line-2)}
+.host .hic .ic{width:20px; height:20px}
+.host .hn{font-weight:700; display:flex; gap:8px; align-items:center; flex-wrap:wrap}
+.host .hm{font-family:var(--mono); font-size:11.5px; color:var(--muted); display:flex; gap:10px; flex-wrap:wrap; align-items:center}
+.host .acts{display:flex; gap:6px; flex-wrap:wrap; justify-content:flex-end}
+.st{display:inline-flex; align-items:center; gap:6px}
+.st::before{content:""; width:7px; height:7px; border-radius:50%; background:var(--muted)}
+.st.on::before{background:var(--good)}
+.playing{display:inline-flex; align-items:flex-end; gap:2px; height:12px; color:var(--accent)}
+.playing i{width:3px; background:currentColor; border-radius:1px; animation:eqb 1s ease-in-out infinite}
+.playing i:nth-child(2){animation-delay:-.3s}.playing i:nth-child(3){animation-delay:-.6s}
+@keyframes eqb{0%,100%{height:3px}50%{height:12px}}
+.chooser{grid-column:1 / -1; border-top:1px dashed var(--line-2); padding-top:12px; display:grid; gap:10px}
+.chooser p{margin:0; font-weight:700}
+@media (max-width:560px){ .host{grid-template-columns:38px minmax(0,1fr)} .host .acts{grid-column:1 / -1; justify-content:flex-start} }
+
+/* ---------- splitter ---------- */
+.split-top{display:flex; gap:10px; flex-wrap:wrap; align-items:center; justify-content:space-between}
+.lanes{display:grid; grid-template-columns:repeat(3, minmax(0,1fr)); gap:10px}
+.lane{border:1px solid var(--line); border-radius:12px; padding:12px; min-height:120px}
+.lane h4{margin:0 0 10px; font-family:var(--mono); font-weight:500; font-size:11px; letter-spacing:.14em; text-transform:uppercase; color:var(--muted); display:flex; justify-content:space-between}
+.lane.mid{border-style:dashed}
+.lane-apps{display:flex; flex-wrap:wrap; gap:6px}
+.app-chip{display:inline-flex; align-items:center; gap:6px; height:28px; padding:0 10px; border-radius:99px; background:var(--surface-2); border:1px solid var(--line-2); font-size:12.5px; font-weight:600; animation:pop .35s cubic-bezier(.3,1.5,.5,1)}
+.app-chip.inactive{opacity:.5}
+@keyframes pop{from{transform:scale(.7); opacity:0}}
+@media (max-width:560px){ .lanes{grid-template-columns:1fr} .lane{min-height:0} }
+.sessions{display:grid; gap:0}
+.sess{display:grid; grid-template-columns:36px minmax(0,1fr) 150px auto; gap:14px; align-items:center; padding:12px 0; border-bottom:1px solid var(--line)}
+.sess:last-child{border-bottom:0}
+.app-ico{width:36px; height:36px; border-radius:10px; display:grid; place-items:center; border:1px solid var(--line-2); font-family:var(--display); font-weight:800; font-size:15px}
+.sess .an{font-weight:700; min-width:0}
+.sess .ap{font-family:var(--mono); font-size:11.5px; color:var(--muted)}
+.vols{display:grid; gap:4px; font-family:var(--mono); font-size:11px; color:var(--muted)}
+.vols div{display:grid; grid-template-columns:14px 1fr 36px; gap:6px; align-items:center}
+.vols .bar{height:5px; border-radius:3px; background:var(--line); overflow:hidden}
+.vols .bar i{display:block; height:100%; background:var(--accent); transition:width .4s}
+.seg.small button{min-height:30px; padding:0 10px; font-size:12px}
+@media (max-width:760px){ .sess{grid-template-columns:36px minmax(0,1fr)} .sess .vols, .sess .seg{grid-column:1 / -1} .sess .seg{justify-self:start} }
+
+/* ---------- dev dock ---------- */
+.dock{position:fixed; left:0; right:0; bottom:0; z-index:45; background:color-mix(in srgb, var(--bg) 92%, transparent); backdrop-filter:blur(14px); border-top:1px solid var(--line-2)}
+.dock-bar{display:flex; align-items:center; gap:10px; height:44px}
+.dock-toggle{display:flex; align-items:center; gap:10px; height:44px; background:none; border:0; cursor:pointer; font-weight:700; font-size:13.5px; padding:0; min-width:0}
+.dock-toggle .chev{transition:transform .3s}
+.dock-toggle[aria-expanded="true"] .chev{transform:rotate(180deg)}
+.dock-toggle .t2{font-family:var(--mono); font-weight:400; font-size:11px; color:var(--muted)}
+.dock-live{margin-left:auto; font-family:var(--mono); font-size:11px; color:var(--muted); white-space:nowrap}
+.dock-panel{max-height:min(58vh, 560px); overflow:auto; padding:6px 0 18px}
+.dock-grid{display:grid; grid-template-columns:minmax(0, 360px) minmax(0,1fr); gap:18px}
+@media (max-width:860px){ .dock-grid{grid-template-columns:1fr} }
+.meta{display:grid; grid-template-columns:auto 1fr; gap:4px 14px; font-family:var(--mono); font-size:12px}
+.meta dt{color:var(--muted)} .meta dd{margin:0; word-break:break-all}
+.qq{display:flex; flex-wrap:wrap; gap:6px}
+.qq .btn{font-family:var(--mono); font-weight:500; font-size:11.5px}
+.raw{display:grid; grid-template-columns:90px minmax(0,1fr) auto; gap:8px}
+@media (max-width:480px){ .raw{grid-template-columns:1fr 1fr} .raw .btn{grid-column:1 / -1} }
+.raw .input{font-family:var(--mono); font-size:13px}
+.raw-msg{font-family:var(--mono); font-size:12px; min-height:18px}
+.raw-msg.err{color:var(--bad)}
+.log{height:260px; overflow:auto; border:1px solid var(--line); border-radius:10px; padding:8px 10px; font-family:var(--mono); font-size:11.5px; line-height:1.7; background:rgba(0,0,0,.16)}
+html[data-theme="light"] .log{background:rgba(255,255,255,.35)}
+.log div{white-space:pre; overflow:hidden; text-overflow:ellipsis}
+.log .tx{color:var(--accent)} .log .rx{color:var(--good)} .log .sys{color:var(--muted)} .log .er{color:var(--bad)}
+
+/* ---------- drawer ---------- */
+.scrim{position:fixed; inset:0; z-index:60; background:rgba(4,8,12,.5); opacity:0; pointer-events:none; transition:opacity .3s}
+.scrim.open{opacity:1; pointer-events:auto}
+.drawer{position:fixed; top:0; right:0; bottom:0; z-index:61; width:min(420px, 100vw); background:var(--bg); border-left:1px solid var(--line-2);
+  transform:translateX(102%); transition:transform .45s cubic-bezier(.2,.9,.25,1); display:flex; flex-direction:column; visibility:hidden}
+.drawer.open{transform:none; visibility:visible}
+.drawer-head{display:flex; align-items:center; justify-content:space-between; padding:16px 20px; border-bottom:1px solid var(--line)}
+.drawer-head h2{margin:0; font-family:var(--display); font-stretch:115%; font-variation-settings:"wdth" 115; font-weight:750; font-size:22px}
+.drawer-body{overflow:auto; padding:6px 20px 28px; display:grid; gap:0}
+.dset{padding:16px 0; border-bottom:1px solid var(--line); display:grid; gap:10px}
+.dset:last-child{border-bottom:0}
+.dset > b{font-family:var(--mono); font-weight:500; font-size:11px; text-transform:uppercase; letter-spacing:.14em; color:var(--muted)}
+.swatches{display:flex; gap:10px; flex-wrap:wrap}
+.swatch{width:34px; height:34px; border-radius:50%; border:2px solid var(--line-2); cursor:pointer; padding:0; position:relative}
+.swatch[aria-checked="true"]{border-color:var(--text); box-shadow:0 0 0 3px var(--bg) inset}
+.wtoggles{display:grid; grid-template-columns:1fr 1fr; gap:6px 12px}
+.kbd-list{display:grid; grid-template-columns:auto 1fr; gap:6px 12px; font-size:13.5px; margin:0}
+.kbd-list dt kbd{font-family:var(--mono); font-size:12px; border:1px solid var(--line-2); border-bottom-width:2px; border-radius:5px; padding:1px 7px}
+.kbd-list dd{margin:0; color:var(--muted)}
+
+/* ---------- toasts, footer ---------- */
+.toasts{position:fixed; left:50%; bottom:58px; transform:translateX(-50%); z-index:80; display:grid; gap:8px; width:min(440px, calc(100vw - 32px)); pointer-events:none}
+.toast{padding:11px 14px; border-radius:11px; background:var(--text); color:var(--bg); font-size:13.5px; font-weight:600; box-shadow:0 10px 30px rgba(0,0,0,.3);
+  transform:translateY(12px); opacity:0; transition:transform .3s cubic-bezier(.3,1.3,.5,1), opacity .25s}
+.toast.in{transform:none; opacity:1}
+footer.foot{border-top:1px solid var(--line); padding:28px 0 36px; font-size:13px; color:var(--muted); position:relative; z-index:1}
+footer.foot .wrap{display:flex; justify-content:space-between; gap:12px; flex-wrap:wrap}
+footer.foot a{color:var(--text); text-underline-offset:3px}
+.foot .cat{font-family:var(--mono); font-size:11.5px; letter-spacing:.08em}
+
+/* clean UI */
+body.clean [data-clean-hide]{display:none!important}
+
+@media (prefers-reduced-motion: reduce){
+  *, *::before, *::after{animation-duration:.01ms!important; animation-iteration-count:1!important; transition-duration:.01ms!important; scroll-behavior:auto!important}
+}
+</style>
+</head>
+<body>
+<a href="#studio" class="sr" id="skip">Skip to EQ studio</a>
+
+<div class="proto-label"><div class="wrap"><span><b>Hello Melody — Studio EQ</b></span><span><span class="badge warn" id="demoBadge" hidden title="No Hello Melody bridge found: showing built-in demo data">Demo data</span> <span id="modeTxt">Studio EQ design · v0.1.0</span> · <a class="designsw" href="index.html" title="Switch to the Calm design">Switch to Calm</a></span></div></div>
+
+<header class="appbar" role="banner">
+  <div class="wrap">
+    <div class="brand">
+      <svg class="brand-mark" viewBox="0 0 28 28" aria-hidden="true"><circle cx="14" cy="14" r="12.5" fill="none" stroke="var(--accent)" stroke-width="2"/><path d="M6 15c2.5-7 5-7 8-1s5.5 6 8-1" fill="none" stroke="var(--text)" stroke-width="2" stroke-linecap="round"/></svg>
+      <div class="brand-txt">
+        <span class="brand-name" id="devName">Nord Buds 4 Pro</span>
+        <span class="brand-badge" id="devBadge">Nord Buds 4 Pro · 066814</span>
+      </div>
+    </div>
+    <span class="pill" id="connPill" data-state="connected" role="status" aria-live="polite"><span class="dot" aria-hidden="true"></span><span class="pill-txt" id="connTxt">Connected</span></span>
+    <nav class="toolbar" aria-label="App actions">
+      <button class="tbtn" id="btnConn" aria-label="Disconnect from buds"><span class="ic" data-icon="power"></span><span class="lbl">Disconnect</span></button>
+      <button class="tbtn" id="btnRefresh" aria-label="Refresh telemetry (R)"><span class="ic" data-icon="refresh"></span><span class="lbl">Refresh</span><kbd>R</kbd></button>
+      <button class="tbtn" id="btnFind" aria-label="Find buds" aria-pressed="false"><span class="ic" data-icon="find"></span><span class="lbl">Find Buds</span></button>
+      <button class="tbtn" id="btnClean" aria-label="Clean UI" aria-pressed="false"><span class="ic" data-icon="clean"></span><span class="lbl">Clean UI</span></button>
+      <button class="tbtn" id="btnTheme" aria-label="Switch to light mode"><span class="ic" data-icon="theme"></span><span class="lbl">Light</span></button>
+      <button class="tbtn" id="btnSplit" aria-label="Jump to Ear Splitter"><span class="ic" data-icon="split"></span><span class="lbl">Ear Splitter</span></button>
+      <button class="tbtn primary" id="btnCustomize" aria-label="Customize" aria-haspopup="dialog" aria-controls="drawer"><span class="ic" data-icon="sliders"></span><span class="lbl">Customize</span></button>
+    </nav>
+  </div>
+</header>
+
+<main id="main">
+  <!-- HERO: wordmark + live EQ -->
+  <section class="hero wrap" id="hero" aria-label="Hello Melody live equalizer">
+    <div class="hero-meta">
+      <span class="side">Sound first</span>
+      <span class="now" id="heroNow" aria-live="polite"></span>
+    </div>
+    <div class="hero-stage" id="heroStage">
+      <canvas class="spectrum" id="spectrum" aria-hidden="true"></canvas>
+      <h1 class="wordmark" aria-label="Hello Melody"><span class="w1" aria-hidden="true">Hello</span><span class="w2" aria-hidden="true">Melody</span></h1>
+      <svg class="hero-eq" id="heroEq" role="group" aria-label="Live EQ curve. Each point is a band slider; use arrow keys to change gain."></svg>
+    </div>
+    <div class="hero-foot">
+      <div class="hero-tabs" id="heroTabs" role="radiogroup" aria-label="EQ preset"></div>
+      <p class="hero-hint"><span>Drag any point to reshape the curve. Built-in presets copy into a custom slot first.</span><span class="k">Arrow keys on a point: ±1 dB</span></p>
+    </div>
+  </section>
+
+  <div class="wrap notices" id="notices">
+    <div class="notice" id="alertBanner" role="alert">
+      <span class="ic" data-icon="signal"></span>
+      <span class="msg"><b>Right bud signal weak.</b> Keep it near the PC.</span>
+      <button class="iconbtn" data-dismiss="alertBanner" aria-label="Dismiss signal alert"><span class="ic" data-icon="x"></span></button>
+    </div>
+    <div class="notice update" id="updateBanner">
+      <span class="ic" data-icon="download"></span>
+      <span class="msg"><b>Hello Melody v0.2.0 is available</b> <span class="muted">· desktop app update</span></span>
+      <span class="acts">
+        <button class="btn sm primary" id="btnUpdateNow">Update now</button>
+        <button class="btn sm" id="btnNotes" aria-expanded="false" aria-controls="notesList">Release notes</button>
+        <button class="iconbtn" data-dismiss="updateBanner" aria-label="Dismiss update notice"><span class="ic" data-icon="x"></span></button>
+      </span>
+      <ul class="notes-list" id="notesList" hidden>
+        <li>Rust bridge reconnects faster after sleep.</li>
+        <li>Ear Splitter remembers routes per app.</li>
+        <li>EQ studio: Quick Curves and a BassWave dial.</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="wrap">
+    <!-- 01 EQ studio -->
+    <section class="sec" id="studio" data-widget="studio" aria-labelledby="h-studio">
+      <header class="sec-head"><span class="sec-no" aria-hidden="true">01</span><h2 id="h-studio" tabindex="-1">EQ studio</h2><p id="studioSub">Ten bands, three slots on the buds, and BassWave on a dial.</p></header>
+      <div class="sec-body">
+        <div class="card studio-curve">
+          <div class="eq-head">
+            <div class="eq-title" id="eqTitle">Balanced <small>built-in</small></div>
+            <div class="chips" id="studioPresets" role="radiogroup" aria-label="Built-in presets"></div>
+          </div>
+          <svg class="studio-eq" id="studioEq" role="group" aria-label="EQ editor curve"></svg>
+          <div class="bands" id="bands" aria-label="Band sliders"></div>
+        </div>
+        <div class="grid-3">
+          <div class="card">
+            <h3><span>Custom slots on buds</span><span class="badge acc" id="slotCount">2 / 3</span></h3>
+            <div class="slot-list" id="slotList" role="radiogroup" aria-label="Custom slots"></div>
+            <button class="btn sm" id="btnNewSlot"><span class="ic" data-icon="plus"></span>New slot</button>
+            <div style="height:14px"></div>
+            <label class="field">Slot name<input class="input" id="slotName" maxlength="24" autocomplete="off"></label>
+            <p class="small muted" id="slotHint" style="margin:8px 0 10px"></p>
+            <div class="row">
+              <button class="btn sm" id="btnFlatten">Flatten</button>
+              <button class="btn sm primary" id="btnSaveSlot">Save &amp; activate on buds</button>
+              <button class="btn sm danger" id="btnDelSlot">Delete</button>
+            </div>
+          </div>
+          <div class="card">
+            <h3><span>Studio Quick Curves</span><span class="badge">to editor</span></h3>
+            <div class="qc-list" id="qcList"></div>
+          </div>
+          <div class="card dial-card dial-wrap" id="dialWrap">
+            <h3 style="width:100%"><span>BassWave</span></h3>
+            <svg class="dial" id="bassDial" viewBox="0 0 240 240" role="slider" tabindex="0" aria-label="BassWave level" aria-valuemin="-10" aria-valuemax="10" aria-valuenow="2"></svg>
+            <div class="dial-row"><button class="switch" id="bassOn" role="switch" aria-checked="true" aria-label="BassWave on"></button><span id="bassOnTxt">BassWave on</span></div>
+            <p class="small muted" style="margin:0; text-align:center">Drag the dial or use arrow keys. Range −10 to +10.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 02 Scenes -->
+    <section class="sec" id="scenes" data-widget="scenes" data-clean-hide aria-labelledby="h-scenes">
+      <header class="sec-head"><span class="sec-no" aria-hidden="true">02</span><h2 id="h-scenes">Quick work scenes</h2><p>One tap sets noise control, EQ, BassWave and toggles together.</p></header>
+      <div class="sec-body">
+        <div class="scenes" id="sceneList"></div>
+        <div class="scene-new" id="sceneNew">
+          <button class="btn" id="btnSaveScene"><span class="ic" data-icon="plus"></span>Save current as scene</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 03 Noise control -->
+    <section class="sec" id="noise" data-widget="noise" aria-labelledby="h-noise">
+      <header class="sec-head"><span class="sec-no" aria-hidden="true">03</span><h2 id="h-noise">Noise control</h2><p>Shut the room out, let it in, or leave it alone.</p></header>
+      <div class="sec-body">
+        <div class="card">
+          <div class="anc-top">
+            <div style="display:grid; gap:16px; min-width:0">
+              <div class="seg anc-seg" id="ancSeg" role="radiogroup" aria-label="Noise control mode">
+                <span class="seg-thumb" aria-hidden="true"></span>
+                <button role="radio" data-v="nc">Noise cancellation</button>
+                <button role="radio" data-v="off">Off</button>
+                <button role="radio" data-v="transparency">Transparency</button>
+              </div>
+              <div id="depthWrap">
+                <div class="small muted" style="margin-bottom:8px">ANC depth</div>
+                <div class="chips" id="depthChips" role="radiogroup" aria-label="ANC depth">
+                  <button class="chip" role="radio" data-v="auto">Auto / Smart</button>
+                  <button class="chip" role="radio" data-v="deep">Deep</button>
+                  <button class="chip" role="radio" data-v="moderate">Moderate</button>
+                  <button class="chip" role="radio" data-v="mild">Mild</button>
+                </div>
+              </div>
+              <p class="small muted" id="depthOff" style="margin:0" hidden>Depth applies when noise cancellation is on.</p>
+            </div>
+            <svg class="anc-field" id="ancField" data-mode="nc" viewBox="0 0 150 150" aria-hidden="true">
+              <g class="spin"><circle class="r3" cx="75" cy="75" r="70"/><circle class="r2" cx="75" cy="75" r="52"/><circle class="r1" cx="75" cy="75" r="34"/></g>
+              <circle class="core" cx="75" cy="75" r="7"/>
+            </svg>
+          </div>
+        </div>
+        <div class="grid-2">
+          <div class="card">
+            <h3><span>Touch &amp; hold cycle</span></h3>
+            <div class="checks" id="cycleChecks">
+              <label class="check"><input type="checkbox" data-v="nc"> Noise cancellation</label>
+              <label class="check"><input type="checkbox" data-v="transparency"> Transparency</label>
+              <label class="check"><input type="checkbox" data-v="off"> Off</label>
+            </div>
+            <p class="small muted" style="margin:10px 0 0">At least two modes stay in the cycle.</p>
+          </div>
+          <div class="card">
+            <h3><span>Fit test</span></h3>
+            <button class="btn" id="btnFit">Run fit test</button>
+            <div class="fit-res" id="fitRes" aria-live="polite">
+              <div><b>Left</b><span id="fitL">Not tested</span></div>
+              <div><b>Right</b><span id="fitR">Not tested</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 04 Power -->
+    <section class="sec" id="power" data-widget="power" aria-labelledby="h-power">
+      <header class="sec-head"><span class="sec-no" aria-hidden="true">04</span><h2 id="h-power">Power &amp; wear</h2><p>Battery, wear state and the hardware line, refreshed from the buds.</p></header>
+      <div class="sec-body">
+        <div class="card" id="powerCard">
+          <h3><span>Telemetry</span><span class="mono" id="updatedAgo" style="letter-spacing:0; text-transform:none">updated 0s ago</span></h3>
+          <div class="meters" id="meters"></div>
+          <p class="small" id="caseNote" style="margin:16px 0 10px"></p>
+          <div class="hw"><span>MAC <b id="hwMac">--</b></span><span>Buds firmware <b id="hwFw">--</b> <span class="muted">(read-only)</span></span><span>Product <b id="hwPid">066814</b></span></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 05 Touch -->
+    <section class="sec" id="touch" data-widget="touch" aria-labelledby="h-touch">
+      <header class="sec-head"><span class="sec-no" aria-hidden="true">05</span><h2 id="h-touch">Touch controls</h2><p>Set each gesture separately for the left and right bud.</p></header>
+      <div class="sec-body"><div class="card"><div class="ttable" id="touchTable"></div></div></div>
+    </section>
+
+    <!-- 06 Features -->
+    <section class="sec" id="features" data-widget="features" aria-labelledby="h-features">
+      <header class="sec-head"><span class="sec-no" aria-hidden="true">06</span><h2 id="h-features">Features &amp; dual connection</h2><p>Switches on the buds, and the hosts they remember.</p></header>
+      <div class="sec-body">
+        <div class="card" id="featList"></div>
+        <div class="card">
+          <h3><span>Paired hosts on the buds</span><span class="badge" id="hostRule">Dual: up to 2</span></h3>
+          <p class="small muted" id="hostNote" style="margin:-4px 0 12px"></p>
+          <div class="hosts" id="hostList"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 07 Ear Splitter -->
+    <section class="sec" id="splitter" data-widget="splitter" aria-labelledby="h-splitter">
+      <header class="sec-head"><span class="sec-no" aria-hidden="true">07</span><h2 id="h-splitter" tabindex="-1">Per-app Ear Splitter</h2><p>Send each Windows app to the left ear, the right ear, or both.</p></header>
+      <div class="sec-body">
+        <div class="split-top">
+          <span class="badge acc" id="endpointBadge">Nord Buds 4 Pro · Stereo</span>
+          <span class="row"><button class="btn sm" id="btnRefreshApps"><span class="ic" data-icon="refresh"></span>Refresh apps</button><button class="btn sm" id="btnResetStereo">Reset all to stereo</button></span>
+        </div>
+        <div class="lanes" id="lanes" aria-label="Ear map" aria-live="polite">
+          <div class="lane"><h4>Left ear <span id="cntL">0</span></h4><div class="lane-apps" id="laneL"></div></div>
+          <div class="lane mid"><h4>Both <span id="cntB">0</span></h4><div class="lane-apps" id="laneB"></div></div>
+          <div class="lane"><h4>Right ear <span id="cntR">0</span></h4><div class="lane-apps" id="laneR"></div></div>
+        </div>
+        <div class="card"><h3><span>Audio sessions</span><span class="mono" style="text-transform:none; letter-spacing:0" id="sessCount"></span></h3><div class="sessions" id="sessions"></div></div>
+      </div>
+    </section>
+  </div>
+</main>
+
+<footer class="foot">
+  <div class="wrap">
+    <span><a href="https://github.com/XYRDO/oneminus-buds" target="_blank" rel="noopener">Started by XYRDO / OneMinus + Buds · Hello Melody Rust rewrite UI</a></span>
+    <span class="cat"><span id="footMode">Studio EQ design · v0.1.0</span> ·<a href="index.html">Calm design</a></span>
+  </div>
+</footer>
+
+<!-- dev dock -->
+<aside class="dock" id="devDock" data-widget="dev" data-clean-hide aria-label="Developer mode">
+  <div class="wrap">
+    <div class="dock-bar">
+      <button class="dock-toggle" id="dockToggle" aria-expanded="false" aria-controls="dockPanel"><span class="ic chev" data-icon="chevup"></span>Protocol inspector &amp; lab <span class="t2">developer mode</span></button>
+      <span class="dock-live" id="dockLive">0 frames</span>
+    </div>
+    <div class="dock-panel" id="dockPanel" hidden>
+      <div class="dock-grid">
+        <div style="display:grid; gap:14px; align-content:start">
+          <dl class="meta">
+            <dt>Product ID</dt><dd id="metaPid">066814</dd>
+            <dt>Capability bitmap</dt><dd id="metaBitmap">--</dd>
+            <dt>Raw wear L/R/C</dt><dd id="metaWear">01 / 01 / 00</dd>
+            <dt>Link</dt><dd>RFCOMM ch 15 · localhost bridge</dd>
+          </dl>
+          <div><div class="small muted" style="margin-bottom:6px">Quick queries</div><div class="qq" id="qq"></div></div>
+          <form class="raw" id="rawForm" autocomplete="off">
+            <input class="input" id="rawCmd" aria-label="Command hex" placeholder="cmd 0106" maxlength="4">
+            <input class="input" id="rawPayload" aria-label="Payload hex" placeholder="payload hex, e.g. 00 01">
+            <button class="btn primary" type="submit">Send</button>
+          </form>
+          <div class="raw-msg" id="rawMsg" aria-live="polite"></div>
+        </div>
+        <div style="display:grid; gap:8px; min-width:0">
+          <div class="row" style="justify-content:space-between">
+            <label class="check small"><input type="checkbox" id="logPause"> Pause log</label>
+            <button class="btn sm" id="logClear">Clear</button>
+          </div>
+          <div class="log" id="log" role="log" aria-label="Packet log"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</aside>
+
+<!-- drawer -->
+<div class="scrim" id="scrim"></div>
+<aside class="drawer" id="drawer" role="dialog" aria-modal="true" aria-labelledby="drawerTitle">
+  <div class="drawer-head"><h2 id="drawerTitle">Customize</h2><button class="iconbtn" id="drawerClose" aria-label="Close customize"><span class="ic" data-icon="x"></span></button></div>
+  <div class="drawer-body">
+    <div class="dset"><b>Design</b><div class="chips" role="group" aria-label="Design"><a class="chip" href="index.html" aria-pressed="false">Calm</a><a class="chip" href="studio.html" aria-pressed="true" aria-current="page">Studio EQ</a></div><span class="small muted">Same features, two layouts. Pick the one you like.</span></div>
+    <div class="dset"><b>Color mode</b><div class="seg plain" id="dTheme" role="radiogroup" aria-label="Color mode"><button role="radio" data-v="dark">Dark</button><button role="radio" data-v="light">Light</button></div></div>
+    <div class="dset"><b>UI mode</b><div class="seg plain" id="dMode" role="radiogroup" aria-label="UI mode"><button role="radio" data-v="full">Full studio</button><button role="radio" data-v="clean">Clean UI</button></div><span class="small muted">Clean UI hides the scenes and developer dock.</span></div>
+    <div class="dset"><b>Accent</b><div class="swatches" id="swatches" role="radiogroup" aria-label="Accent color"></div></div>
+    <div class="dset"><b>Density</b><div class="seg plain" id="dDensity" role="radiogroup" aria-label="Density"><button role="radio" data-v="comfortable">Comfortable</button><button role="radio" data-v="compact">Compact</button></div></div>
+    <div class="dset"><div class="row" style="justify-content:space-between"><span><b class="mono" style="font-weight:500; font-size:11px; letter-spacing:.14em; color:var(--muted)">CUSTOM CURSOR</b><br><span class="small muted">Hello Melody's own pointer</span></span><button class="switch" id="cursorSw" role="switch" aria-checked="false" aria-label="Custom cursor"></button></div></div>
+    <div class="dset"><b>Sections</b><div class="wtoggles" id="wtoggles"></div></div>
+    <div class="dset"><b>Target Bluetooth buds</b>
+      <div class="row"><select class="select" id="targetSel" aria-label="Target buds" style="flex:1; min-width:0"><option value="4pro">Nord Buds 4 Pro</option><option value="3pro">Nord Buds 3 Pro</option></select><button class="btn primary" id="targetConnect">Connect</button></div>
+    </div>
+    <div class="dset"><b>Software updates &amp; version</b>
+      <div class="row" style="justify-content:space-between"><span>Hello Melody <span class="mono">v0.1.0</span></span><button class="btn sm" id="btnCheck">Check</button></div>
+      <span class="small muted" id="checkRes" aria-live="polite">Desktop app updates only. Buds firmware is never touched.</span>
+    </div>
+    <div class="dset"><b>Keyboard shortcuts</b>
+      <dl class="kbd-list"><dt><kbd>1</kbd></dt><dd>Noise cancellation, Deep</dd><dt><kbd>2</kbd></dt><dd>Transparency</dd><dt><kbd>3</kbd></dt><dd>Noise control off</dd><dt><kbd>G</kbd></dt><dd>Toggle game mode</dd><dt><kbd>R</kbd></dt><dd>Refresh telemetry</dd><dt><kbd>Esc</kbd></dt><dd>Close drawer or chooser</dd></dl>
+    </div>
+    <div class="dset"><button class="btn danger" id="btnReset">Reset layout &amp; defaults</button></div>
+  </div>
+</aside>
+
+<div class="toasts" id="toasts" aria-live="polite"></div>
+
+<script src="bridge.js?v=0.1.1"></script>
+<script>
+'use strict';
+/* ================= helpers ================= */
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
+const SVGNS = 'http://www.w3.org/2000/svg';
+function el(tag, attrs = {}, svg = false) {
+  const e = svg ? document.createElementNS(SVGNS, tag) : document.createElement(tag);
+  for (const k in attrs) {
+    if (k === 'text') e.textContent = attrs[k];
+    else if (k === 'html') e.innerHTML = attrs[k];
+    else e.setAttribute(k, attrs[k]);
+  }
+  return e;
+}
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const sgn = v => (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v);
+const hz = f => f >= 1000 ? (f / 1000) + 'k' : String(f);
+const reduceMQ = matchMedia('(prefers-reduced-motion: reduce)');
+let reduce = reduceMQ.matches;
+reduceMQ.addEventListener('change', e => { reduce = e.matches; });
+
+const ICONS = {
+  power: '<path d="M12 3v8"/><path d="M6.3 6.8a8 8 0 1 0 11.4 0"/>',
+  refresh: '<path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/>',
+  find: '<circle cx="12" cy="12" r="2.5"/><path d="M7.5 7.5a6.4 6.4 0 0 0 0 9M16.5 7.5a6.4 6.4 0 0 1 0 9M4.6 4.6a10.5 10.5 0 0 0 0 14.8M19.4 4.6a10.5 10.5 0 0 1 0 14.8"/>',
+  clean: '<rect x="4" y="4" width="16" height="16" rx="3"/><path d="M4 10h16"/>',
+  theme: '<circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor"/>',
+  split: '<path d="M12 4v16"/><path d="M8 8 4 12l4 4M16 8l4 4-4 4"/>',
+  sliders: '<path d="M5 4v16M12 4v16M19 4v16"/><circle cx="5" cy="14" r="2" fill="currentColor"/><circle cx="12" cy="8" r="2" fill="currentColor"/><circle cx="19" cy="16" r="2" fill="currentColor"/>',
+  x: '<path d="M6 6l12 12M18 6 6 18"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  signal: '<path d="M4 20h2v-3H4zM9 20h2v-7H9zM14 20h2V9h-2z"/><path d="M19 5v.01M19 9v6" />',
+  download: '<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>',
+  chevup: '<path d="m6 15 6-6 6 6"/>',
+  bolt: '<path d="M13 3 5 14h6l-1 7 8-11h-6z"/>',
+  pc: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>',
+  phone: '<rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 18.5h2"/>',
+  tablet: '<rect x="4" y="3" width="16" height="18" rx="2.5"/><path d="M11 18h2"/>',
+  laptop: '<rect x="5" y="5" width="14" height="10" rx="1.5"/><path d="M2.5 19h19"/>',
+  tv: '<rect x="3" y="5" width="18" height="12" rx="2"/><path d="M9 21h6M12 17v4"/>',
+  trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>'
+};
+const icon = n => `<span class="ic" aria-hidden="true"><svg viewBox="0 0 24 24">${ICONS[n] || ''}</svg></span>`;
+function paintIcons(root = document) {
+  $$('[data-icon]', root).forEach(s => { s.innerHTML = `<svg viewBox="0 0 24 24">${ICONS[s.dataset.icon] || ''}</svg>`; s.setAttribute('aria-hidden', 'true'); });
+}
+paintIcons();
+
+function toast(msg) {
+  const stack = $('#toasts');
+  const t = el('div', { class: 'toast', text: msg });
+  stack.appendChild(t);
+  while (stack.children.length > 4) stack.firstElementChild.remove();
+  requestAnimationFrame(() => requestAnimationFrame(() => t.classList.add('in')));
+  setTimeout(() => { t.classList.remove('in'); setTimeout(() => t.remove(), 320); }, 3400);
+}
+
+function radioGroup(group, onPick) {
+  group.addEventListener('click', e => {
+    const b = e.target.closest('[role=radio]');
+    if (!b || b.disabled || !group.contains(b)) return;
+    onPick(b.dataset.v, b);
+  });
+  group.addEventListener('keydown', e => {
+    const dir = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+    if (!dir) return;
+    const list = $$('[role=radio]', group).filter(b => !b.disabled);
+    const i = list.indexOf(document.activeElement);
+    if (i < 0) return;
+    e.preventDefault();
+    const n = list[(i + dir + list.length) % list.length];
+    n.focus();
+    onPick(n.dataset.v, n);
+  });
+}
+function syncRadios(group, v) {
+  const list = $$('[role=radio]', group);
+  let any = false;
+  list.forEach(b => { const on = b.dataset.v === String(v); b.setAttribute('aria-checked', on); b.tabIndex = on ? 0 : -1; if (on) any = true; });
+  if (!any && list[0]) list[0].tabIndex = 0;
+  const thumb = $('.seg-thumb', group);
+  if (thumb) placeThumb(group);
+}
+function placeThumb(group) {
+  const thumb = $('.seg-thumb', group);
+  const on = $('[aria-checked="true"]', group);
+  if (!thumb || !on) return;
+  thumb.style.width = on.offsetWidth + 'px';
+  thumb.style.transform = `translateX(${on.offsetLeft}px)`;
+}
+
+/* ================= prefs (per-viewer) ================= */
+const PREF_KEY = 'hm-proto-d';
+const DEFAULT_PREFS = () => ({ theme: 'dark', clean: false, cursor: false, accent: 'vermilion', density: 'comfortable', hidden: {} });
+let prefs = DEFAULT_PREFS();
+try { const raw = localStorage.getItem(PREF_KEY); if (raw) prefs = Object.assign(DEFAULT_PREFS(), JSON.parse(raw)); } catch (e) { /* storage unavailable */ }
+function savePrefs() { try { localStorage.setItem(PREF_KEY, JSON.stringify(prefs)); } catch (e) { /* ignore */ } }
+
+const ACCENTS = [
+  { id: 'vermilion', name: 'Vermilion', dark: '#FF5A1F', light: '#E2440B' },
+  { id: 'ice', name: 'Ice blue', dark: '#8FD3FF', light: '#1F6FA8' },
+  { id: 'acid', name: 'Acid yellow', dark: '#D9F23A', light: '#6F7D00' },
+  { id: 'mint', name: 'Mint', dark: '#4FE3B0', light: '#0E8A62' },
+  { id: 'white', name: 'White', dark: '#F4F7FA', light: '#0B1420' }
+];
+
+/* ================= models + state ================= */
+const F10 = [31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000];
+const F6 = [62, 250, 1000, 4000, 8000, 16000];
+const MODELS = {
+  '4pro': { name: 'Nord Buds 4 Pro', pid: '066814', freqs: F10, hostSwitch: true,
+    presets: () => [
+      { id: 'balanced', name: 'Balanced', gains: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0] },
+      { id: 'serenade', name: 'Serenade', gains: [-1, -1, 0, 0, 1, 2, 3, 2, 1, 0] },
+      { id: 'bass', name: 'Bass', gains: [5, 5, 4, 2, 0, -1, -1, 0, 0, 1] }
+    ] },
+  '3pro': { name: 'Nord Buds 3 Pro', pid: '064414', freqs: F6, hostSwitch: false,
+    presets: () => [
+      { id: 'balanced', name: 'Balanced', gains: [0, 0, 0, 0, 0, 0] },
+      { id: 'vocals', name: 'Clear Vocals', gains: [-1, -1, 1, 3, 2, 0] },
+      { id: 'bass', name: 'Bass', gains: [5, 3, 0, -1, 0, 1] }
+    ] }
+};
+MODELS['4pro'].list = MODELS['4pro'].presets();
+MODELS['3pro'].list = MODELS['3pro'].presets();
+
+function expand6(g6) {
+  const L = Math.log;
+  return F10.map(f => {
+    if (f <= F6[0]) return g6[0];
+    for (let i = 0; i < F6.length - 1; i++) {
+      if (f >= F6[i] && f <= F6[i + 1]) {
+        const t = (L(f) - L(F6[i])) / (L(F6[i + 1]) - L(F6[i]));
+        return Math.round(g6[i] + (g6[i + 1] - g6[i]) * t);
+      }
+    }
+    return g6[F6.length - 1];
+  });
+}
+const QUICK = [
+  { name: 'Flat Reference', g6: [0, 0, 0, 0, 0, 0], note: 'neutral check' },
+  { name: 'Work Focus', g6: [-2, 0, 2, 3, 1, -1], note: 'mids forward' },
+  { name: 'V-Shape Punch', g6: [4, 2, -1, 1, 3, 4], note: 'lows + air' },
+  { name: 'Vocal & Calls', g6: [-3, -1, 3, 4, 2, 0], note: 'speech clarity' },
+  { name: 'Late Night Warm', g6: [2, 3, 1, -1, -2, -3], note: 'soft top end' }
+];
+
+const DEFAULT_STATE = () => ({
+  model: '4pro',
+  conn: 'connected',
+  anc: 'nc', depth: 'deep',
+  cycle: { nc: true, transparency: true, off: true },
+  eqSel: 'balanced', bassOn: true, bass: 2,
+  slots: {
+    '4pro': [
+      { id: 's1', name: 'Work Studio', gains: [-2, -1, 0, 1, 2, 3, 3, 2, 1, 0], dirty: false },
+      { id: 's2', name: 'Night Walk', gains: [3, 3, 2, 1, 0, -1, -2, -2, -3, -3], dirty: false }
+    ],
+    '3pro': [{ id: 't1', name: 'Commute', gains: [3, 2, 0, 1, 2, 1], dirty: false }]
+  },
+  toggles: { wear: true, game: false, dual: true, pnc: true, golden: false, hires: false, spatial: false },
+  touch: {
+    L: { single: 'Play / Pause', double: 'Previous track', triple: 'Voice assistant', long: 'Volume down' },
+    R: { single: 'Play / Pause', double: 'Next track', triple: 'Voice assistant', long: 'Volume up' }
+  },
+  bat: { L: 82, R: 79, C: 64 }, budChg: { L: false, R: false }, wear: { L: 'In ear', R: 'In ear' }, caseCharging: true, caseStale: false, lid: 'closed',
+  mac: 'XX:XX:XX:3A:9F:12', firmware: '11.2.4.1',
+  hosts: [
+    { id: 'pc', name: 'This PC', kind: 'pc', mac: 'XX:XX:XX:6E:04:B1', on: true },
+    { id: 'phone', name: 'Phone', kind: 'phone', mac: 'XX:XX:XX:21:7C:9A', on: true },
+    { id: 'tablet', name: 'Tablet', kind: 'tablet', mac: 'XX:XX:XX:D3:50:1E', on: false },
+    { id: 'laptop', name: 'Work laptop', kind: 'laptop', mac: 'XX:XX:XX:8B:62:F4', on: false },
+    { id: 'tv', name: 'Living room TV', kind: 'tv', mac: 'XX:XX:XX:0F:A9:33', on: false }
+  ],
+  audioHost: 'pc',
+  apps: [
+    { id: 'edge', name: 'Edge (YouTube)', proc: 'msedge.exe', active: true, vol: 72, route: 'both' },
+    { id: 'chrome', name: 'Chrome', proc: 'chrome.exe', active: false, vol: 55, route: 'both' },
+    { id: 'spotify', name: 'Spotify', proc: 'Spotify.exe', active: true, vol: 64, route: 'left' },
+    { id: 'scrcpy', name: 'scrcpy (phone audio)', proc: 'scrcpy.exe', active: true, vol: 80, route: 'right' },
+    { id: 'discord', name: 'Discord', proc: 'Discord.exe', active: false, vol: 90, route: 'both' }
+  ],
+  customScenes: []
+});
+/* ---- live vs demo ----
+   bridge.js decides at load. A page served over http(s) starts blank (no fake numbers) until
+   it knows; file:// or ?demo starts with the demo data straight away. */
+let MODE = 'pending';
+let LIVE = false;
+let liveN = null;
+const DEMO = () => MODE === 'demo';
+const MAYBE_LIVE = /^https?:$/.test(location.protocol) && !new URLSearchParams(location.search).has('demo');
+function BLANK_STATE() {
+  const s = DEFAULT_STATE();
+  const none = { single: null, double: null, triple: null, long: null };
+  return Object.assign(s, {
+    conn: 'disconnected', anc: null, depth: 'deep',
+    cycle: { nc: false, transparency: false, off: false },
+    eqSel: 'balanced', bassOn: true, bass: 0,
+    slots: { '4pro': [], '3pro': [] },
+    toggles: { wear: null, game: null, dual: null, pnc: null, golden: null, hires: null, spatial: null },
+    touch: { L: Object.assign({}, none), R: Object.assign({}, none) },
+    bat: { L: null, R: null, C: null }, budChg: { L: false, R: false }, wear: { L: 'Unknown', R: 'Unknown' },
+    caseCharging: false, caseStale: false, lid: 'unknown', mac: null, firmware: null,
+    hosts: [], audioHost: null, apps: []
+  });
+}
+let state = MAYBE_LIVE ? BLANK_STATE() : DEFAULT_STATE();
+const M = () => MODELS[state.model];
+const slots = () => state.slots[state.model];
+const devLabel = () => (LIVE && liveN && liveN.name) || M().name;
+
+/* wire ids + feature/gesture catalogs used by the bridge (src/protocol/catalog.rs, old app.js) */
+const EQ_WIRE = { '4pro': { balanced: 0, serenade: 2, bass: 1 }, '3pro': { balanced: 3, vocals: 4, bass: 5 } };
+const FEATURE_IDS = { wear: 0x04, game: 0x06, dual: 0x11, pnc: 0x0C, golden: 0x0B, hires: 0x18, spatial: 0x1B };
+const FEATURE_KEYS = { wear: 'wearDetection', game: 'gameMode', dual: 'dualConnection', pnc: 'personalAnc', golden: 'goldenSound', hires: 'hiRes', spatial: 'spatial' };
+const BASSWAVE_FEATURE = 0x1D;
+const GESTURE_ACTS = { single: 1, double: 2, triple: 3, hold: 4, long: 6 };
+const GESTURE_FUNCS = { 'None': 0, 'Play / Pause': 1, 'Voice assistant': 3, 'Previous track': 5, 'Next track': 6, 'Volume up': 0x0B, 'Volume down': 0x0C, 'Game mode': 0x11 };
+const HOLD_KEYS = { nc: 'anc', transparency: 'transparency', off: 'off' };
+function wireIdFor(eqId) {
+  const w = EQ_WIRE[state.model];
+  if (w && eqId in w) return w[eqId];
+  const s = slots().find(x => x.id === eqId);
+  return s && s.wireId != null ? s.wireId : null;
+}
+
+/* POST to the bridge and toast the outcome. revert() runs when the endpoint is missing or fails. */
+async function send(label, path, body, revert) {
+  const r = await HMBridge.post(path, body);
+  if (r.missing) { toast(`${label} isn't in the Rust bridge yet`); if (revert) revert(); }
+  else if (!r.ok) { toast(r.message || `${label} failed`); if (revert) revert(); }
+  else toast(r.message || `${label}: sent`);
+  return r;
+}
+/* re-render from the last bridge state (used to undo optimistic UI) */
+function relive() { if (liveN) applyLive(liveN, true); }
+
+/* ================= theme / accent / density / clean ================= */
+function applyPrefs() {
+  const root = document.documentElement;
+  root.dataset.theme = prefs.theme;
+  root.dataset.density = prefs.density;
+  const a = ACCENTS.find(x => x.id === prefs.accent) || ACCENTS[0];
+  root.style.setProperty('--accent', prefs.theme === 'light' ? a.light : a.dark);
+  document.body.classList.toggle('clean', prefs.clean);
+  document.body.classList.toggle('cursor-hm', prefs.cursor);
+  $('#btnClean').setAttribute('aria-pressed', prefs.clean);
+  const nextTheme = prefs.theme === 'dark' ? 'Light' : 'Dark';
+  $('#btnTheme .lbl').textContent = nextTheme;
+  $('#btnTheme').setAttribute('aria-label', `Switch to ${nextTheme.toLowerCase()} mode`);
+  syncRadios($('#dTheme'), prefs.theme);
+  syncRadios($('#dMode'), prefs.clean ? 'clean' : 'full');
+  syncRadios($('#dDensity'), prefs.density);
+  syncRadios($('#swatches'), prefs.accent);
+  $('#cursorSw').setAttribute('aria-checked', prefs.cursor);
+  $$('[data-widget]').forEach(s => { s.hidden = !!prefs.hidden[s.dataset.widget]; });
+  $$('#wtoggles input').forEach(i => { i.checked = !prefs.hidden[i.dataset.w]; });
+  if (prefs.clean) $('#devDock').hidden = true;
+  readSpecColor();
+  requestAnimationFrame(() => { placeThumb($('#ancSeg')); views.forEach(v => v.build(true)); });
+  savePrefs();
+}
+
+/* ================= EQ core ================= */
+function findEq(id) {
+  const p = M().list.find(x => x.id === id);
+  if (p) return { kind: 'preset', item: p, index: M().list.indexOf(p) };
+  const s = slots().find(x => x.id === id);
+  if (s) return { kind: 'slot', item: s, index: slots().indexOf(s) };
+  return null;
+}
+function cur() {
+  let c = findEq(state.eqSel);
+  if (!c) { state.eqSel = 'balanced'; c = findEq('balanced'); }
+  return c;
+}
+const bassShape = f => f <= 31 ? .32 : f <= 62 ? .3 : f <= 125 ? .2 : f <= 250 ? .09 : f <= 500 ? .03 : 0;
+const bassAdd = i => state.bassOn ? state.bass * bassShape(M().freqs[i]) : 0;
+const target = () => cur().item.gains.map((g, i) => g + bassAdd(i));
+let shown = [];
+let morphId = 0;
+let morphTo = []; // last curve target, so live state pushes only morph when the curve really changed
+function animateTo() {
+  cancelAnimationFrame(morphId);
+  const tg = target();
+  morphTo = tg.slice();
+  if (reduce || shown.length !== tg.length) { shown = tg.slice(); drawViews(); return; }
+  const from = shown.slice();
+  const t0 = performance.now(), dur = 620;
+  const c1 = 1.25, c3 = c1 + 1;
+  const step = now => {
+    const k = Math.min(1, (now - t0) / dur);
+    const e = 1 + c3 * Math.pow(k - 1, 3) + c1 * Math.pow(k - 1, 2); // easeOutBack
+    shown = from.map((v, i) => v + (tg[i] - v) * e);
+    drawViews();
+    if (k < 1) morphId = requestAnimationFrame(step);
+  };
+  morphId = requestAnimationFrame(step);
+}
+function snapShown() { cancelAnimationFrame(morphId); shown = target(); morphTo = shown.slice(); drawViews(); }
+
+function smooth(pts) {
+  let d = `M${pts[0][0].toFixed(1)} ${pts[0][1].toFixed(1)}`;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const p0 = pts[i - 1] || pts[i], p1 = pts[i], p2 = pts[i + 1], p3 = pts[i + 2] || p2;
+    const c1x = p1[0] + (p2[0] - p0[0]) / 6, c1y = p1[1] + (p2[1] - p0[1]) / 6;
+    const c2x = p2[0] - (p3[0] - p1[0]) / 6, c2y = p2[1] - (p3[1] - p1[1]) / 6;
+    d += ` C${c1x.toFixed(1)} ${c1y.toFixed(1)} ${c2x.toFixed(1)} ${c2y.toFixed(1)} ${p2[0].toFixed(1)} ${p2[1].toFixed(1)}`;
+  }
+  return d;
+}
+
+function CurveView(svg, hero) {
+  const id = svg.id;
+  svg.innerHTML = `<defs><linearGradient id="${id}-fill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color:var(--accent);stop-opacity:${hero ? .26 : .3}"/><stop offset="1" style="stop-color:var(--accent);stop-opacity:0"/></linearGradient></defs>
+  <g class="cv-grid"></g><g class="cv-axis"></g><path class="cv-area" fill="url(#${id}-fill)"/><path class="cv-halo"/><path class="cv-line"/><g class="cv-handles"></g>`;
+  const grid = $('.cv-grid', svg), axis = $('.cv-axis', svg), area = $('.cv-area', svg), halo = $('.cv-halo', svg), line = $('.cv-line', svg), hg = $('.cv-handles', svg);
+  const v = { svg, hero, W: 0, H: 0, handles: [], model: null };
+  v.geom = () => hero ? { l: Math.max(26, v.W * .065), r: Math.max(26, v.W * .065), t: v.H * .12, b: Math.max(44, v.H * .15) } : { l: 44, r: 20, t: 24, b: 34 };
+  v.x = i => {
+    const F = M().freqs, g = v.geom(), L = Math.log;
+    return g.l + (L(F[i]) - L(F[0])) / (L(F[F.length - 1]) - L(F[0])) * (v.W - g.l - g.r);
+  };
+  v.y = d => { const g = v.geom(); return g.t + (6 - d) / 12 * (v.H - g.t - g.b); };
+  v.val = y => { const g = v.geom(); return 6 - (y - g.t) / (v.H - g.t - g.b) * 12; };
+  v.build = force => {
+    const r = svg.getBoundingClientRect();
+    const W = Math.max(200, Math.round(r.width)), H = Math.max(120, Math.round(r.height));
+    if (!force && W === v.W && H === v.H && v.model === state.model) return;
+    const focusedIdx = v.handles.findIndex(h => h.h === document.activeElement);
+    v.W = W; v.H = H; v.model = state.model;
+    svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+    grid.innerHTML = ''; axis.innerHTML = ''; hg.innerHTML = '';
+    const F = M().freqs, g = v.geom();
+    (hero ? [-6, 0, 6] : [-6, -3, 0, 3, 6]).forEach(d => {
+      grid.appendChild(el('line', { x1: hero ? 0 : g.l, x2: hero ? W : W - g.r, y1: v.y(d), y2: v.y(d), class: d === 0 ? 'zero' : '' }, true));
+      if (!hero) axis.appendChild(el('text', { x: g.l - 10, y: v.y(d) + 4, 'text-anchor': 'end', text: sgn(d) }, true));
+      else if (d !== 0) axis.appendChild(el('text', { x: W - 10, y: v.y(d) - 6, 'text-anchor': 'end', text: sgn(d) + ' dB' }, true));
+    });
+    F.forEach((f, i) => {
+      grid.appendChild(el('line', { x1: v.x(i), x2: v.x(i), y1: g.t - 8, y2: H - g.b + 8, class: 'band' }, true));
+      axis.appendChild(el('text', { x: v.x(i), y: H - g.b + (hero ? 30 : 22), 'text-anchor': 'middle', text: hz(f) }, true));
+    });
+    v.handles = F.map((f, i) => {
+      const h = el('g', { class: 'handle', tabindex: '0', role: 'slider', 'aria-valuemin': '-6', 'aria-valuemax': '6', 'aria-label': `${hz(f)} hertz band` }, true);
+      h.append(el('circle', { class: 'hit', r: hero ? 22 : 17 }, true), el('circle', { class: 'dot', r: hero ? 7.5 : 6 }, true));
+      const lab = el('text', { class: 'val', 'text-anchor': 'middle', y: -18 }, true);
+      h.appendChild(lab);
+      hg.appendChild(h);
+      bindHandle(v, h, i);
+      return { h, lab };
+    });
+    v.draw();
+    if (focusedIdx >= 0 && v.handles[focusedIdx]) v.handles[focusedIdx].h.focus();
+  };
+  v.draw = () => {
+    const F = M().freqs;
+    if (!v.W || shown.length !== F.length || v.handles.length !== F.length) return;
+    const pts = F.map((f, i) => [v.x(i), v.y(shown[i])]);
+    const g = v.geom();
+    const x0 = hero ? -4 : g.l, x1 = hero ? v.W + 4 : v.W - g.r;
+    const d = smooth([[x0, pts[0][1]], ...pts, [x1, pts[pts.length - 1][1]]]);
+    line.setAttribute('d', d); halo.setAttribute('d', d);
+    const base = hero ? v.H : v.H - g.b;
+    area.setAttribute('d', `${d} L${x1} ${base} L${x0} ${base} Z`);
+    const gains = cur().item.gains;
+    v.handles.forEach(({ h, lab }, i) => {
+      h.setAttribute('transform', `translate(${pts[i][0].toFixed(1)} ${pts[i][1].toFixed(1)})`);
+      lab.textContent = sgn(gains[i]) + ' dB';
+      h.setAttribute('aria-valuenow', gains[i]);
+      h.setAttribute('aria-valuetext', `${hz(F[i])} hertz, ${sgn(gains[i])} dB`);
+    });
+  };
+  if (hero) {
+    svg.addEventListener('pointerdown', e => {
+      if (e.pointerType === 'touch' || e.button !== 0 || e.target.closest('.handle')) return;
+      const r = svg.getBoundingClientRect();
+      const x = (e.clientX - r.left) * (v.W / r.width);
+      let best = 0, bd = Infinity;
+      M().freqs.forEach((f, i) => { const dd = Math.abs(v.x(i) - x); if (dd < bd) { bd = dd; best = i; } });
+      startDrag(v, best, e, svg, true);
+    });
+  }
+  new ResizeObserver(() => v.build(false)).observe(svg);
+  return v;
+}
+
+let previewTimer = 0;
+function previewToast() {
+  clearTimeout(previewTimer);
+  previewTimer = setTimeout(() => toast(LIVE
+    ? `${cur().item.name}: edited here. Save & activate on buds to apply it.`
+    : `${cur().item.name}: live preview sent to buds (mock)`), 700);
+}
+function bindHandle(v, h, i) {
+  h.addEventListener('pointerdown', e => { if (e.button !== 0) return; e.preventDefault(); e.stopPropagation(); h.focus({ preventScroll: true }); startDrag(v, i, e, h, false); });
+  h.addEventListener('keydown', e => {
+    const g = cur().item.gains[i];
+    const map = { ArrowUp: g + 1, ArrowRight: g + 1, ArrowDown: g - 1, ArrowLeft: g - 1, PageUp: g + 3, PageDown: g - 3, Home: -6, End: 6 };
+    if (!(e.key in map)) return;
+    e.preventDefault();
+    const n = clamp(map[e.key], -6, 6);
+    if (n !== g) { editBand(i, n); previewToast(); }
+  });
+}
+function startDrag(v, i, e, target, immediate) {
+  let changed = false;
+  try { target.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+  v.svg.classList.add('dragging');
+  const hd = () => v.handles[i] && v.handles[i].h;
+  if (hd()) hd().classList.add('drag');
+  const move = ev => {
+    const r = v.svg.getBoundingClientRect();
+    const y = (ev.clientY - r.top) * (v.H / r.height);
+    const raw = clamp(Math.round(v.val(y) - bassAdd(i)), -6, 6);
+    if (raw !== cur().item.gains[i]) { editBand(i, raw); changed = true; }
+  };
+  if (immediate) move(e);
+  const up = () => {
+    target.removeEventListener('pointermove', move);
+    target.removeEventListener('pointerup', up);
+    target.removeEventListener('pointercancel', up);
+    v.svg.classList.remove('dragging');
+    $$('.handle.drag').forEach(x => x.classList.remove('drag'));
+    if (changed) previewToast();
+  };
+  target.addEventListener('pointermove', move);
+  target.addEventListener('pointerup', up);
+  target.addEventListener('pointercancel', up);
+}
+
+function editableSlot() {
+  const c = cur();
+  if (c.kind === 'slot') return c.item;
+  const list = slots();
+  let s;
+  if (list.length < 3) {
+    s = { id: 'x' + Date.now().toString(36), name: c.item.name + ' copy', gains: c.item.gains.slice(), dirty: true };
+    list.push(s);
+    toast(`Copied ${c.item.name} into new slot "${s.name}"`);
+  } else {
+    s = list[list.length - 1];
+    s.gains = c.item.gains.slice(); s.dirty = true;
+    toast(`Slots full: copied ${c.item.name} into slot 3 "${s.name}"`);
+  }
+  state.eqSel = s.id;
+  renderEqLists();
+  return s;
+}
+function editBand(i, g) {
+  const s = editableSlot();
+  s.gains[i] = g; s.dirty = true;
+  snapShown();
+  updateEqPanel();
+}
+function setEq(id, user) {
+  state.eqSel = id;
+  renderEqLists();
+  animateTo();
+  markScene();
+  if (!user) return;
+  if (!LIVE) { toast(`EQ set to ${cur().item.name} (mock)`); return; }
+  const c = cur();
+  if (c.kind === 'slot' && (c.item.wireId == null || c.item.dirty)) return; // unsaved: editing only, nothing on the buds yet
+  const w = wireIdFor(c.item.id);
+  if (w == null) return;
+  send(`EQ ${c.item.name}`, '/api/eq/preset', { id: w }, relive);
+}
+
+let views = [];
+function drawViews() { views.forEach(v => v.draw()); }
+
+function miniPath(gains, w, h) {
+  const n = gains.length;
+  const pts = gains.map((g, i) => [2 + i / (n - 1) * (w - 4), h / 2 - g / 6 * (h / 2 - 2)]);
+  return smooth(pts);
+}
+
+function renderEqLists() {
+  const c = cur();
+  // hero tabs
+  const tabs = $('#heroTabs');
+  tabs.innerHTML = '';
+  M().list.forEach((p, i) => tabs.appendChild(el('button', { class: 'htab', role: 'radio', 'data-v': p.id, html: `<sup>A${i + 1}</sup>${p.name}` })));
+  slots().forEach((s, i) => tabs.appendChild(el('button', { class: 'htab slot', role: 'radio', 'data-v': s.id, 'aria-label': `${s.name}, custom slot ${i + 1}${s.dirty ? ', unsaved' : ''}`, html: `<sup>B${i + 1}</sup>${escapeHtml(s.name)}${s.dirty ? '<span class="dirty" aria-hidden="true"></span>' : ''}` })));
+  syncRadios(tabs, state.eqSel);
+  // studio preset chips
+  const pc = $('#studioPresets');
+  pc.innerHTML = '';
+  M().list.forEach(p => pc.appendChild(el('button', { class: 'chip', role: 'radio', 'data-v': p.id, text: p.name })));
+  syncRadios(pc, c.kind === 'preset' ? state.eqSel : '');
+  // slot list
+  const sl = $('#slotList');
+  sl.innerHTML = '';
+  slots().forEach((s, i) => {
+    const b = el('button', { class: 'slot', role: 'radio', 'data-v': s.id });
+    b.innerHTML = `<span class="n">0${i + 1}</span><span class="nm">${escapeHtml(s.name)}</span>${s.dirty ? '<span class="dirty-tag">unsaved</span>' : ''}<svg viewBox="0 0 64 20" aria-hidden="true"><path d="${miniPath(s.gains, 64, 20)}"/></svg>`;
+    sl.appendChild(b);
+  });
+  if (!slots().length) sl.appendChild(el('p', { class: 'small muted', style: 'margin:0', text: 'No custom slots yet.' }));
+  syncRadios(sl, c.kind === 'slot' ? state.eqSel : '');
+  updateEqPanel();
+}
+function escapeHtml(s) { return String(s).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch])); }
+
+function updateEqPanel() {
+  const c = cur();
+  const n = slots().length;
+  $('#slotCount').textContent = `${n} / 3`;
+  $('#btnNewSlot').disabled = n >= 3;
+  $('#btnNewSlot').title = n >= 3 ? 'All 3 slots are in use' : '';
+  const isSlot = c.kind === 'slot';
+  const nameIn = $('#slotName');
+  if (document.activeElement !== nameIn) nameIn.value = isSlot ? c.item.name : '';
+  nameIn.disabled = !isSlot;
+  nameIn.placeholder = isSlot ? '' : 'Pick or create a slot';
+  $('#btnSaveSlot').disabled = !isSlot;
+  $('#btnDelSlot').disabled = !isSlot;
+  $('#slotHint').textContent = isSlot
+    ? (c.item.dirty ? 'Unsaved edits. Save to write this slot to the buds.' : `Stored on the buds as slot ${c.index + 1}.`)
+    : `${c.item.name} is built in. Edit any point to copy it into a slot.`;
+  $('#eqTitle').innerHTML = `${escapeHtml(c.item.name)} <small>${isSlot ? 'custom slot ' + (c.index + 1) + (c.item.dirty ? ' · unsaved' : '') : 'built-in'}</small>`;
+  // band sliders
+  const gains = c.item.gains;
+  $$('#bands input').forEach((inp, i) => { inp.value = gains[i]; inp.setAttribute('aria-valuetext', `${sgn(gains[i])} dB`); });
+  $$('#bands output').forEach((o, i) => { o.textContent = sgn(gains[i]); });
+  // hero dirty marks are refreshed via renderEqLists; tab label for dirty is cheap to patch
+  const tab = $(`#heroTabs [data-v="${state.eqSel}"]`);
+  if (tab && isSlot && c.item.dirty && !$('.dirty', tab)) tab.insertAdjacentHTML('beforeend', '<span class="dirty" aria-hidden="true"></span>');
+  const slotBtn = $(`#slotList [data-v="${state.eqSel}"] svg path`);
+  if (slotBtn) slotBtn.setAttribute('d', miniPath(gains, 64, 20));
+  if (slotBtn && isSlot && c.item.dirty && !$(`#slotList [data-v="${state.eqSel}"] .dirty-tag`)) {
+    $(`#slotList [data-v="${state.eqSel}"] .nm`).insertAdjacentHTML('afterend', '<span class="dirty-tag">unsaved</span>');
+  }
+  renderHeroNow();
+}
+
+function buildBands() {
+  const wrap = $('#bands');
+  wrap.innerHTML = '';
+  const F = M().freqs;
+  wrap.style.gridTemplateColumns = `repeat(${F.length}, minmax(0,1fr))`;
+  F.forEach((f, i) => {
+    const b = el('div', { class: 'band' });
+    const id = 'band' + i;
+    b.innerHTML = `<output for="${id}">0</output><input type="range" class="vrange" id="${id}" min="-6" max="6" step="1" value="0" aria-label="${hz(f)} hertz gain"><label for="${id}">${hz(f)}</label>`;
+    wrap.appendChild(b);
+    const inp = $('input', b);
+    inp.addEventListener('input', () => editBand(i, +inp.value));
+    inp.addEventListener('change', () => previewToast());
+  });
+  $('#studioSub').textContent = F.length === 10
+    ? 'Ten bands, three slots on the buds, and BassWave on a dial.'
+    : 'Nord Buds 3 Pro: six bands, slots on the buds, and BassWave on a dial.';
+}
+
+/* hero "now playing" line */
+const ANC_NAMES = { nc: 'Noise cancellation', off: 'Noise control off', transparency: 'Transparency' };
+const DEPTH_NAMES = { auto: 'Auto / Smart', deep: 'Deep', moderate: 'Moderate', mild: 'Mild' };
+function renderHeroNow() {
+  const c = cur();
+  const anc = state.anc ? ANC_NAMES[state.anc] : 'Noise control --';
+  $('#heroNow').innerHTML = `${escapeHtml(devLabel())} · <b>${escapeHtml(c.item.name)}</b> · BassWave <b>${state.bassOn ? sgn(state.bass) : 'off'}</b> · ${anc}${state.anc === 'nc' ? ' (' + DEPTH_NAMES[state.depth] + ')' : ''}`;
+}
+
+/* EQ studio controls */
+radioGroup($('#heroTabs'), id => setEq(id, true));
+radioGroup($('#studioPresets'), id => setEq(id, true));
+radioGroup($('#slotList'), id => setEq(id, true));
+$('#btnNewSlot').addEventListener('click', () => {
+  if (slots().length >= 3) return;
+  const s = { id: 'x' + Date.now().toString(36), name: `Slot ${slots().length + 1}`, gains: M().freqs.map(() => 0), dirty: true };
+  slots().push(s);
+  setEq(s.id, false);
+  toast(`New slot "${s.name}" created. Name it, shape it, then save.`);
+  const n = $('#slotName'); n.focus(); n.select();
+});
+$('#slotName').addEventListener('input', e => {
+  const c = cur(); if (c.kind !== 'slot') return;
+  c.item.name = e.target.value.trim() || `Slot ${c.index + 1}`;
+  c.item.dirty = true;
+  const tab = $(`#heroTabs [data-v="${c.item.id}"]`);
+  if (tab) tab.innerHTML = `<sup>B${c.index + 1}</sup>${escapeHtml(c.item.name)}<span class="dirty" aria-hidden="true"></span>`;
+  const nm = $(`#slotList [data-v="${c.item.id}"] .nm`);
+  if (nm) nm.textContent = c.item.name;
+  updateEqPanel();
+});
+$('#slotName').addEventListener('change', () => renderEqLists());
+$('#btnFlatten').addEventListener('click', () => {
+  const s = editableSlot();
+  s.gains = s.gains.map(() => 0); s.dirty = true;
+  renderEqLists(); animateTo();
+  toast(`${s.name} flattened in the editor`);
+});
+$('#btnSaveSlot').addEventListener('click', async e => {
+  const c = cur(); if (c.kind !== 'slot') return;
+  if (LIVE) {
+    const s = c.item, isNew = s.wireId == null, b = e.currentTarget;
+    b.disabled = true;
+    const r = await send(`Custom EQ "${s.name}"`, '/api/eq/custom', { action: isNew ? 'create' : 'save', id: isNew ? 0 : s.wireId, name: s.name, gains: s.gains.slice() });
+    b.disabled = false;
+    if (r.ok) {
+      // the bridge pushes the stored slot back over the WebSocket
+      if (isNew) { const list = slots(), i = list.indexOf(s); if (i >= 0) list.splice(i, 1); }
+      else s.dirty = false;
+      if (liveN) applyLive(liveN, true); else renderEqLists();
+    }
+    return;
+  }
+  c.item.dirty = false;
+  renderEqLists();
+  toast(`"${c.item.name}" saved to slot ${c.index + 1} and activated on buds (mock)`);
+});
+let delArm = 0;
+$('#btnDelSlot').addEventListener('click', e => {
+  const b = e.currentTarget, c = cur();
+  if (c.kind !== 'slot') return;
+  if (!b.classList.contains('armed')) {
+    b.classList.add('armed'); b.textContent = `Confirm delete "${c.item.name}"`;
+    clearTimeout(delArm);
+    delArm = setTimeout(() => { b.classList.remove('armed'); b.textContent = 'Delete'; }, 4000);
+    return;
+  }
+  clearTimeout(delArm); b.classList.remove('armed'); b.textContent = 'Delete';
+  if (LIVE && c.item.wireId != null) {
+    const s = c.item;
+    send(`Delete "${s.name}"`, '/api/eq/custom', { action: 'delete', id: s.wireId, name: s.name, gains: s.gains.slice() }).then(r => {
+      if (!r.ok) return;
+      const list = slots(), i = list.indexOf(s);
+      if (i >= 0) list.splice(i, 1);
+      if (state.eqSel === s.id) state.eqSel = 'balanced';
+      renderEqLists(); animateTo(); markScene();
+    });
+    return;
+  }
+  const list = slots(); list.splice(c.index, 1);
+  setEq('balanced', false);
+  toast(LIVE ? `Unsaved slot "${c.item.name}" removed` : `Slot "${c.item.name}" deleted from buds (mock)`);
+});
+
+function renderQuick() {
+  const wrap = $('#qcList');
+  wrap.innerHTML = '';
+  QUICK.forEach(q => {
+    const gains = M().freqs.length === 10 ? expand6(q.g6) : q.g6.slice();
+    const b = el('button', { class: 'qc', 'aria-label': `Apply ${q.name} to the editor` });
+    b.innerHTML = `<span>${escapeHtml(q.name)}<small>${q.note}</small></span><svg viewBox="0 0 84 26" aria-hidden="true"><path d="${miniPath(gains, 84, 26)}"/></svg>`;
+    b.addEventListener('click', () => {
+      const s = editableSlot();
+      s.gains = gains.slice(); s.dirty = true;
+      renderEqLists(); animateTo();
+      toast(`${q.name} applied to "${s.name}". Save & activate to keep it.`);
+    });
+    wrap.appendChild(b);
+  });
+}
+
+/* BassWave dial */
+const dial = $('#bassDial');
+(function buildDial() {
+  const pol = (r, a) => [120 + r * Math.sin(a * Math.PI / 180), 120 - r * Math.cos(a * Math.PI / 180)];
+  let html = '<circle class="dial-face" cx="120" cy="120" r="78"/>';
+  for (let v = -10; v <= 10; v++) {
+    const a = v * 13.5, major = v % 5 === 0;
+    const p1 = pol(major ? 106 : 108, a), p2 = pol(114, a);
+    html += `<line class="dial-tick${major ? ' major' : ''}" x1="${p1[0].toFixed(1)}" y1="${p1[1].toFixed(1)}" x2="${p2[0].toFixed(1)}" y2="${p2[1].toFixed(1)}"/>`;
+    if (v === -10 || v === 0 || v === 10) { const p = pol(126, a); html += `<text class="dial-lab" x="${p[0].toFixed(1)}" y="${(p[1] + 3).toFixed(1)}" text-anchor="middle">${sgn(v)}</text>`; }
+  }
+  html += '<path class="dial-track" id="dialTrack"/><path class="dial-fill" id="dialFill"/><g id="dialKnob"><circle class="dial-knob" cx="120" cy="120" r="56"/><line class="dial-pointer" x1="120" y1="70" x2="120" y2="86"/></g><text class="dial-val" id="dialVal" x="120" y="134" text-anchor="middle">+2</text><text class="dial-sub" x="120" y="156" text-anchor="middle">BassWave</text>';
+  dial.innerHTML = html;
+  const arc = (r, a0, a1) => {
+    const p0 = pol(r, a0), p1 = pol(r, a1);
+    const large = Math.abs(a1 - a0) > 180 ? 1 : 0, sweep = a1 > a0 ? 1 : 0;
+    return `M${p0[0].toFixed(2)} ${p0[1].toFixed(2)} A${r} ${r} 0 ${large} ${sweep} ${p1[0].toFixed(2)} ${p1[1].toFixed(2)}`;
+  };
+  $('#dialTrack').setAttribute('d', arc(94, -135, 135));
+  dial._arc = arc;
+})();
+function renderDial() {
+  const v = state.bass, a = v * 13.5;
+  $('#dialFill').setAttribute('d', v === 0 ? '' : dial._arc(94, 0, a));
+  $('#dialKnob').setAttribute('transform', `rotate(${a} 120 120)`);
+  $('#dialVal').textContent = sgn(v);
+  dial.setAttribute('aria-valuenow', v);
+  dial.setAttribute('aria-valuetext', `${sgn(v)}${state.bassOn ? '' : ', BassWave off'}`);
+  $('#dialWrap').classList.toggle('off', !state.bassOn);
+  $('#bassOn').setAttribute('aria-checked', state.bassOn);
+  $('#bassOnTxt').textContent = state.bassOn ? 'BassWave on' : 'BassWave off';
+}
+let bassToastT = 0, bassBusyUntil = 0;
+function setBass(v, user) {
+  v = clamp(Math.round(v), -10, 10);
+  if (user) bassBusyUntil = Date.now() + 2500; // keep live state pushes from yanking the dial mid-drag
+  if (v === state.bass) return;
+  state.bass = v; renderDial(); animateTo(); renderHeroNow(); markScene();
+  if (user) {
+    clearTimeout(bassToastT);
+    bassToastT = setTimeout(() => {
+      if (LIVE) send('BassWave', '/api/basswave', { level: state.bass }, relive);
+      else toast(`BassWave ${sgn(state.bass)} (mock)`);
+    }, 600);
+  }
+}
+dial.addEventListener('pointerdown', e => {
+  if (e.button !== 0) return;
+  dial.setPointerCapture(e.pointerId); dial.focus({ preventScroll: true });
+  const mv = ev => {
+    const r = dial.getBoundingClientRect();
+    const dx = ev.clientX - (r.left + r.width / 2), dy = ev.clientY - (r.top + r.height / 2);
+    const a = clamp(Math.atan2(dx, -dy) * 180 / Math.PI, -135, 135);
+    setBass(a / 13.5, true);
+  };
+  mv(e);
+  const up = () => { dial.removeEventListener('pointermove', mv); dial.removeEventListener('pointerup', up); dial.removeEventListener('pointercancel', up); };
+  dial.addEventListener('pointermove', mv); dial.addEventListener('pointerup', up); dial.addEventListener('pointercancel', up);
+});
+dial.addEventListener('keydown', e => {
+  const v = state.bass;
+  const map = { ArrowUp: v + 1, ArrowRight: v + 1, ArrowDown: v - 1, ArrowLeft: v - 1, PageUp: v + 5, PageDown: v - 5, Home: -10, End: 10 };
+  if (!(e.key in map)) return;
+  e.preventDefault(); setBass(map[e.key], true);
+});
+$('#bassOn').addEventListener('click', () => {
+  state.bassOn = !state.bassOn; renderDial(); animateTo(); renderHeroNow(); markScene();
+  if (LIVE) send(`BassWave ${state.bassOn ? 'on' : 'off'}`, '/api/feature', { id: BASSWAVE_FEATURE, on: state.bassOn }, relive);
+  else toast(`BassWave ${state.bassOn ? 'on' : 'off'} (mock)`);
+});
+
+/* ================= spectrum analyser (fake) ================= */
+const canvas = $('#spectrum'), ctx = canvas.getContext('2d');
+let specRGB = '230,241,247', heroVisible = true, specLast = 0;
+function readSpecColor() { specRGB = getComputedStyle(document.documentElement).getPropertyValue('--spec').trim() || '230,241,247'; }
+const BARS = 72;
+const barState = Array.from({ length: BARS }, () => Math.random() * .4);
+function gainAt(f) {
+  const F = M().freqs, L = Math.log;
+  if (shown.length !== F.length) return 0;
+  if (f <= F[0]) return shown[0];
+  if (f >= F[F.length - 1]) return shown[F.length - 1];
+  for (let i = 0; i < F.length - 1; i++) if (f <= F[i + 1]) { const t = (L(f) - L(F[i])) / (L(F[i + 1]) - L(F[i])); return shown[i] + (shown[i + 1] - shown[i]) * t; }
+  return 0;
+}
+function drawSpectrum(now) {
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  const w = canvas.clientWidth, h = canvas.clientHeight;
+  if (!w || !h) return;
+  if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) { canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr); }
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, w, h);
+  const t = now / 1000, gap = 3, bw = w / BARS - gap;
+  const playing = state.conn === 'connected';
+  for (let i = 0; i < BARS; i++) {
+    const f = 20 * Math.pow(1000, i / (BARS - 1));
+    const slope = .78 - i / BARS * .42;
+    const beat = Math.pow(Math.max(0, Math.sin(t * 3.6)), 8) * (i < 16 ? .35 : .05);
+    const wob = .5 + .5 * Math.sin(t * (1.3 + i * .11) + i * 1.7) * Math.sin(t * .7 + i * .3);
+    const want = playing ? clamp(slope * (.45 + .55 * wob) + beat + gainAt(f) * .045, .03, 1) : .03;
+    barState[i] += (want - barState[i]) * (reduce ? 1 : .22);
+    const bh = barState[i] * h * .62;
+    const x = i * (bw + gap) + gap / 2;
+    ctx.fillStyle = `rgba(${specRGB},${.07 + barState[i] * .1})`;
+    ctx.fillRect(x, h - bh, bw, bh);
+    ctx.fillStyle = `rgba(${specRGB},${.18 + barState[i] * .2})`;
+    ctx.fillRect(x, h - bh - 2, bw, 1.5);
+  }
+}
+function specLoop(now) {
+  if (heroVisible && !document.hidden && now - specLast > 33) { drawSpectrum(now); specLast = now; }
+  if (!reduce) requestAnimationFrame(specLoop);
+  else setTimeout(() => requestAnimationFrame(specLoop), 1500);
+}
+new IntersectionObserver(es => { heroVisible = es[0].isIntersecting; }).observe($('#heroStage'));
+
+/* ================= noise control ================= */
+const ancSeg = $('#ancSeg');
+function setAnc(mode, user, depth) {
+  state.anc = mode;
+  if (depth) state.depth = depth;
+  syncRadios(ancSeg, mode);
+  $('.seg-thumb', ancSeg).style.opacity = mode ? '' : '0'; // unknown mode: no thumb
+  syncRadios($('#depthChips'), state.depth);
+  $('#depthWrap').hidden = mode !== 'nc';
+  $('#depthOff').hidden = mode === 'nc';
+  $('#ancField').dataset.mode = mode || 'off';
+  renderHeroNow(); markScene();
+  if (!user) return;
+  const label = `${ANC_NAMES[mode]}${mode === 'nc' ? ' · ' + DEPTH_NAMES[state.depth] : ''}`;
+  if (LIVE) send(label, '/api/anc', { mode: HMBridge.ANC.toBridge(mode, state.depth) }, relive);
+  else toast(`${label} (mock)`);
+}
+radioGroup(ancSeg, v => setAnc(v, true));
+radioGroup($('#depthChips'), v => {
+  state.depth = v; syncRadios($('#depthChips'), v); renderHeroNow(); markScene();
+  if (LIVE) send(`ANC depth: ${DEPTH_NAMES[v]}`, '/api/anc', { mode: HMBridge.ANC.toBridge('nc', v) }, relive);
+  else toast(`ANC depth: ${DEPTH_NAMES[v]} (mock)`);
+});
+window.addEventListener('resize', () => placeThumb(ancSeg));
+function renderCycle() { $$('#cycleChecks input').forEach(i => { i.checked = !!state.cycle[i.dataset.v]; }); }
+$('#cycleChecks').addEventListener('change', e => {
+  const i = e.target; const k = i.dataset.v;
+  const count = Object.values(state.cycle).filter(Boolean).length;
+  if (!i.checked && count <= 2) { i.checked = true; toast('Keep at least two modes in the touch & hold cycle'); return; }
+  state.cycle[k] = i.checked;
+  if (LIVE) {
+    const modes = Object.keys(HOLD_KEYS).filter(m => state.cycle[m]).map(m => HOLD_KEYS[m]);
+    send('Touch & hold cycle', '/api/anc-hold', { modes }, relive);
+  } else toast(`Touch & hold cycle updated (mock)`);
+});
+let fitWait = 0, fitPrev = null;
+function renderFit() {
+  if (!LIVE || !liveN) return;
+  const b = $('#btnFit');
+  const sum = liveN.fitTest;
+  if (fitWait && sum === fitPrev) return; // still waiting for a new result
+  if (!sum) { $('#fitL').textContent = 'Not tested'; $('#fitR').textContent = 'Not tested'; return; }
+  clearTimeout(fitWait); fitWait = 0;
+  b.disabled = false; b.textContent = 'Run fit test again';
+  const m = /L(?:eft)?\s*[:=]?\s*([^,;|]+?)\s*[,;|]\s*R(?:ight)?\s*[:=]?\s*(.+)/i.exec(sum);
+  $('#fitL').textContent = m ? m[1] : sum;
+  $('#fitR').textContent = m ? m[2] : '--';
+}
+$('#btnFit').addEventListener('click', e => {
+  const b = e.currentTarget;
+  if (state.conn !== 'connected') { toast('Connect the buds to run a fit test'); return; }
+  if (LIVE) {
+    b.disabled = true; b.textContent = 'Listening… keep still';
+    $('#fitL').textContent = 'Testing…'; $('#fitR').textContent = 'Testing…';
+    fitPrev = liveN ? liveN.fitTest : null;
+    const done = () => { clearTimeout(fitWait); fitWait = 0; b.disabled = false; b.textContent = 'Run fit test'; $('#fitL').textContent = 'Not tested'; $('#fitR').textContent = 'Not tested'; renderFit(); };
+    fitWait = setTimeout(done, 20000); // give up waiting for a result after 20 s
+    send('Fit test', '/api/fit-test', { on: true }, done);
+    return;
+  }
+  b.disabled = true; b.textContent = 'Listening… keep still';
+  $('#fitL').textContent = 'Testing…'; $('#fitR').textContent = 'Testing…';
+  setTimeout(() => {
+    const opts = ['Good seal', 'Good seal', 'Adjust fit: try a larger tip', 'Slight leak: push in a little'];
+    $('#fitL').textContent = opts[Math.floor(Math.random() * 2)];
+    $('#fitR').textContent = opts[Math.floor(Math.random() * opts.length)];
+    b.disabled = false; b.textContent = 'Run fit test again';
+    toast('Fit test finished (mock)');
+  }, 2200);
+});
+
+/* ================= scenes ================= */
+const BUILTIN_SCENES = [
+  { id: 'deep', name: 'Deep Work', anc: 'nc', depth: 'deep', eq: 'balanced', bass: 0, toggles: { wear: true } },
+  { id: 'calls', name: 'Calls / Awareness', anc: 'transparency', eq: 'serenade', bass: -2, toggles: { dual: true } },
+  { id: 'bassStudio', name: 'Bass Studio', anc: 'nc', depth: 'auto', eq: 'bass', bass: 4, toggles: {} },
+  { id: 'game', name: 'Low Latency Gaming', anc: 'off', eq: 'balanced', bass: 2, toggles: { game: true } }
+];
+const TOGGLE_SHORT = { wear: 'wear detection', game: 'game mode', dual: 'dual connection', pnc: 'personal ANC', golden: 'Golden Sound', hires: 'Hi-Res', spatial: 'spatial' };
+function sceneEqId(id) {
+  if (state.model === '3pro' && id === 'serenade') return 'vocals';
+  return findEq(id) ? id : 'balanced';
+}
+function sceneSpec(s) {
+  const eq = findEq(sceneEqId(s.eq));
+  const anc = s.anc === 'nc' ? 'ANC ' + (s.depth === 'auto' ? 'Auto' : DEPTH_NAMES[s.depth]) : s.anc === 'off' ? 'ANC Off' : 'Transparency';
+  const tg = Object.entries(s.toggles).filter(([, v]) => v).map(([k]) => TOGGLE_SHORT[k] + ' on');
+  return [anc, eq ? eq.item.name : 'Balanced', 'BassWave ' + sgn(s.bass), ...tg].join(' · ');
+}
+function sceneMatches(s) {
+  if (state.anc !== s.anc || (s.anc === 'nc' && state.depth !== s.depth)) return false;
+  if (state.eqSel !== sceneEqId(s.eq) || state.bass !== s.bass || !state.bassOn) return false;
+  return Object.entries(s.toggles).every(([k, v]) => state.toggles[k] === v);
+}
+function renderScenes() {
+  const wrap = $('#sceneList');
+  wrap.innerHTML = '';
+  [...BUILTIN_SCENES, ...state.customScenes].forEach(s => {
+    const cell = el('div', { class: 'scene-wrap' });
+    const b = el('button', { class: 'scene', 'aria-pressed': 'false', 'data-id': s.id });
+    b.innerHTML = `<span class="sn">${escapeHtml(s.name)}</span><span class="ss">${escapeHtml(sceneSpec(s))}</span>`;
+    b.addEventListener('click', () => applyScene(s));
+    cell.appendChild(b);
+    if (s.custom) {
+      const d = el('button', { class: 'iconbtn scene-del', 'aria-label': `Delete scene ${s.name}`, html: icon('x') });
+      d.addEventListener('click', () => { state.customScenes = state.customScenes.filter(x => x !== s); renderScenes(); toast(`Scene "${s.name}" deleted`); });
+      cell.appendChild(d);
+    }
+    wrap.appendChild(cell);
+  });
+  markScene();
+}
+function markScene() {
+  $$('#sceneList .scene').forEach(b => {
+    const s = [...BUILTIN_SCENES, ...state.customScenes].find(x => x.id === b.dataset.id);
+    b.setAttribute('aria-pressed', !!(s && sceneMatches(s)));
+  });
+}
+async function applySceneLive(s) {
+  if (state.conn !== 'connected') { toast('Connect the buds first to apply a scene'); return; }
+  toast(`Applying scene "${s.name}"…`);
+  const steps = [['noise control', '/api/anc', { mode: HMBridge.ANC.toBridge(s.anc, s.depth || state.depth) }]];
+  const w = wireIdFor(sceneEqId(s.eq));
+  if (w != null) steps.push(['EQ', '/api/eq/preset', { id: w }]);
+  if (!state.bassOn) steps.push(['BassWave on', '/api/feature', { id: BASSWAVE_FEATURE, on: true }]);
+  steps.push(['BassWave', '/api/basswave', { level: s.bass }]);
+  Object.entries(s.toggles).forEach(([k, v]) => { if (k in FEATURE_IDS) steps.push([TOGGLE_SHORT[k], '/api/feature', { id: FEATURE_IDS[k], on: v }]); });
+  const missing = [], failed = [];
+  for (const [label, path, body] of steps) {
+    const r = await HMBridge.post(path, body);
+    if (r.missing) missing.push(label);
+    else if (!r.ok) failed.push(`${label} (${r.message || 'failed'})`);
+  }
+  let msg = `Scene "${s.name}" sent to the buds`;
+  if (failed.length) msg += `. Failed: ${failed.join(', ')}`;
+  if (missing.length) msg += `. Not in the Rust bridge yet: ${missing.join(', ')}`;
+  toast(msg);
+  relive();
+}
+function applyScene(s) {
+  if (LIVE) { applySceneLive(s); return; }
+  state.bassOn = true;
+  Object.assign(state.toggles, s.toggles);
+  if (s.toggles.dual === false) enforceSingle();
+  state.bass = s.bass; renderDial();
+  state.eqSel = sceneEqId(s.eq); renderEqLists(); animateTo();
+  setAnc(s.anc, false, s.depth || state.depth);
+  renderFeatures(); renderHosts(); markScene();
+  toast(`Scene "${s.name}" applied (mock)`);
+}
+$('#btnSaveScene').addEventListener('click', () => openSceneForm());
+function openSceneForm() {
+  const wrap = $('#sceneNew');
+  wrap.innerHTML = `<label class="sr" for="sceneName">Scene name</label><input class="input" id="sceneName" maxlength="28" placeholder="Scene name, e.g. Focus Coding"><button class="btn primary" id="sceneOk">Save scene</button><button class="btn ghost" id="sceneCancel">Cancel</button>`;
+  const inp = $('#sceneName');
+  inp.focus();
+  const close = () => { wrap.innerHTML = `<button class="btn" id="btnSaveScene">${icon('plus')}Save current as scene</button>`; $('#btnSaveScene').addEventListener('click', openSceneForm); };
+  const ok = () => {
+    const name = inp.value.trim();
+    if (!name) { inp.focus(); toast('Give the scene a name first'); return; }
+    state.customScenes.push({ id: 'c' + Date.now().toString(36), custom: true, name, anc: state.anc, depth: state.depth, eq: state.eqSel, bass: state.bass,
+      toggles: { wear: state.toggles.wear, game: state.toggles.game, dual: state.toggles.dual } });
+    renderScenes(); close(); $('#btnSaveScene').focus();
+    toast(`Scene "${name}" saved`);
+  };
+  $('#sceneOk').addEventListener('click', ok);
+  $('#sceneCancel').addEventListener('click', () => { close(); $('#btnSaveScene').focus(); });
+  inp.addEventListener('keydown', e => { if (e.key === 'Enter') ok(); if (e.key === 'Escape') { e.stopPropagation(); close(); $('#btnSaveScene').focus(); } });
+}
+
+/* ================= power & wear ================= */
+let updatedAgo = 0;
+function cells(p) { let h = ''; const on = Math.round((p || 0) / 5); for (let i = 0; i < 20; i++) h += `<i class="${i < on ? 'on' : ''}${i < on && i >= on - 2 ? ' hi' : ''}"></i>`; return h; }
+function renderPower() {
+  const rows = [
+    ['L', 'Left', state.wear.L, false],
+    ['R', 'Right', state.wear.R, false],
+    ['C', 'Case', state.lid === 'open' ? 'Lid open' : state.lid === 'closed' ? 'Lid closed' : 'Lid unknown', state.caseCharging]
+  ];
+  const chgOf = (k, c) => k === 'C' ? c : !!(state.budChg && state.budChg[k]);
+  $('#meters').innerHTML = rows.map(([k, n, w, c]) => {
+    const p = state.bat[k], chg = chgOf(k, c), known = p != null;
+    return `
+    <div class="meter" role="group" aria-label="${n} ${known ? p + ' percent' : 'battery unknown'}, ${w}${chg ? ', charging' : ''}">
+      <div class="who">${n}<small>${w}</small></div>
+      <div class="cells" aria-hidden="true">${cells(p)}</div>
+      <div class="pct">${known ? p : '--'}<span style="font-size:.5em">%</span></div>
+      <div class="flags">${chg ? `<span class="badge warn">${icon('bolt')}&nbsp;charging</span>` : ''}${k === 'C' && state.caseStale ? '<span class="badge">last known</span>' : ''}${k !== 'C' ? `<span class="badge ${w === 'In ear' ? 'good' : ''}">${w}</span>` : `<span class="badge">${w}</span>`}</div>
+    </div>`;
+  }).join('');
+  let note;
+  if (!LIVE) note = state.caseCharging ? 'Charging over USB-C with the lid closed. Buds are in your ears.' : 'Case is full. Unplug whenever you like.';
+  else if (!liveN) note = 'Waiting for the first reading from the buds.';
+  else if (state.bat.C == null) note = 'The buds have not reported the case battery yet.';
+  else if (state.caseStale) note = 'Last known case level. The case reports only while a bud is inside it.';
+  else note = state.caseCharging ? 'Case is charging.' : 'Case is not charging.';
+  $('#caseNote').innerHTML = `<b>Case note:</b> <span class="muted">${note}</span>`;
+  $('#powerCard').classList.toggle('stale', state.conn === 'disconnected');
+  $('#hwMac').textContent = state.mac || '--';
+  $('#hwFw').textContent = state.firmware || '--';
+  const raw = w => w === 'In ear' ? '01' : w === 'Out of case' ? '02' : w === 'In case' ? '00' : '--';
+  $('#metaWear').textContent = `${raw(state.wear.L)} / ${raw(state.wear.R)} / ${state.lid === 'open' ? '01' : state.lid === 'closed' ? '00' : '--'}`;
+}
+function renderAgo() {
+  if (MODE !== 'demo' && !liveN) { $('#updatedAgo').textContent = 'waiting for the buds'; return; }
+  $('#updatedAgo').textContent = state.conn === 'disconnected' ? `last seen ${updatedAgo}s ago` : `updated ${updatedAgo}s ago`;
+}
+let tick = 0, blipDone = false;
+setInterval(() => {
+  updatedAgo++;
+  if (!DEMO()) { renderAgo(); return; } // live: no drift, no fake reconnect
+  tick++;
+  if (state.conn === 'connected' && tick % 7 === 0) {
+    if (Math.random() < .05) state.bat.L = Math.max(5, state.bat.L - 1);
+    if (Math.random() < .05) state.bat.R = Math.max(5, state.bat.R - 1);
+    if (state.caseCharging && Math.random() < .08) { state.bat.C = Math.min(100, state.bat.C + 1); if (state.bat.C >= 100) state.caseCharging = false; }
+    updatedAgo = 0; renderPower();
+  }
+  if (!blipDone && tick === 24 && state.conn === 'connected') {
+    blipDone = true; setConn('reconnecting');
+    setTimeout(() => { if (state.conn === 'reconnecting') { setConn('connected'); toast('Link restored after a short dropout'); } }, 2600);
+  }
+  renderAgo();
+}, 1000);
+function refreshTelemetry() {
+  if (state.conn !== 'connected') { toast('Not connected: nothing to refresh'); return; }
+  if (LIVE) { send('Refresh', '/api/refresh', {}); return; }
+  updatedAgo = 0; renderAgo(); renderPower(); logLine('TX', frame('0106', '')); logLine('RX', frame('0106', hex2(state.bat.L) + ' ' + hex2(state.bat.R) + ' ' + hex2(state.bat.C)));
+  toast('Telemetry refreshed (mock)');
+}
+
+/* ================= connection + header ================= */
+function setConn(s, label) {
+  state.conn = s;
+  const pill = $('#connPill');
+  pill.dataset.state = s;
+  $('#connTxt').textContent = label || { connected: 'Connected', reconnecting: 'Reconnecting', disconnected: 'Disconnected' }[s];
+  pill.setAttribute('aria-label', `Connection: ${$('#connTxt').textContent}`);
+  const btn = $('#btnConn');
+  const off = s === 'disconnected';
+  $('.lbl', btn).textContent = off ? 'Connect' : 'Disconnect';
+  btn.setAttribute('aria-label', off ? 'Connect to buds' : 'Disconnect from buds');
+  renderPower(); renderAgo();
+}
+$('#btnConn').addEventListener('click', () => {
+  if (LIVE) {
+    if (state.conn === 'disconnected') send('Connect', '/api/connect', {});
+    else send('Disconnect', '/api/disconnect', {});
+    return;
+  }
+  if (state.conn === 'disconnected') {
+    setConn('reconnecting');
+    setTimeout(() => { setConn('connected'); updatedAgo = 0; renderAgo(); toast(`Connected to ${M().name} over RFCOMM (mock)`); }, 1400);
+  } else { setConn('disconnected'); toast(`Disconnected from ${M().name} (mock)`); }
+});
+$('#btnRefresh').addEventListener('click', refreshTelemetry);
+let findTimer = 0;
+$('#btnFind').addEventListener('click', e => {
+  const b = e.currentTarget, on = b.getAttribute('aria-pressed') !== 'true';
+  clearTimeout(findTimer);
+  b.setAttribute('aria-pressed', on);
+  $('.lbl', b).textContent = on ? 'Stop ringing' : 'Find Buds';
+  if (LIVE) { send(on ? 'Find buds' : 'Stop ringing', '/api/find', { on }, relive); return; }
+  toast(on ? 'Buds are ringing. Take them out of your ears first (mock)' : 'Stopped ringing (mock)');
+  if (on) findTimer = setTimeout(() => { b.setAttribute('aria-pressed', 'false'); $('.lbl', b).textContent = 'Find Buds'; }, 12000);
+});
+$('#btnClean').addEventListener('click', () => { prefs.clean = !prefs.clean; if (!prefs.clean && !prefs.hidden.dev) $('#devDock').hidden = false; applyPrefs(); toast(prefs.clean ? 'Clean UI on' : 'Full studio'); });
+$('#btnTheme').addEventListener('click', () => { prefs.theme = prefs.theme === 'dark' ? 'light' : 'dark'; applyPrefs(); });
+$('#btnSplit').addEventListener('click', () => {
+  const s = $('#splitter');
+  if (s.hidden) { prefs.hidden.splitter = false; applyPrefs(); }
+  s.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' });
+  $('#h-splitter').focus({ preventScroll: true });
+});
+$$('[data-dismiss]').forEach(b => b.addEventListener('click', () => { $('#' + b.dataset.dismiss).hidden = true; }));
+$('#btnUpdateNow').addEventListener('click', () => {
+  if (LIVE) send('App update', '/api/update/install', {});
+  else toast('Downloading the Hello Melody v0.2.0 desktop installer (mock)');
+});
+$('#btnNotes').addEventListener('click', e => { const l = $('#notesList'); l.hidden = !l.hidden; e.currentTarget.setAttribute('aria-expanded', !l.hidden); });
+
+/* ================= touch controls ================= */
+const GESTURES = [
+  { k: 'single', name: 'Single tap', hint: 'One tap', opts: ['None', 'Play / Pause'] },
+  { k: 'double', name: 'Double tap', hint: 'Two quick taps', opts: ['None', 'Play / Pause', 'Previous track', 'Next track', 'Voice assistant', 'Game mode'] },
+  { k: 'triple', name: 'Triple tap', hint: 'Three quick taps', opts: ['None', 'Previous track', 'Next track', 'Voice assistant', 'Game mode'] },
+  { k: 'hold', name: 'Touch & hold', hint: 'Hold about a second', fixed: 'Noise control cycle' },
+  { k: 'long', name: 'Long hold (3s)', hint: 'Hold three seconds', opts: ['None', 'Volume up', 'Volume down'] }
+];
+function renderTouch() {
+  const t = $('#touchTable');
+  t.innerHTML = '<div class="trow head"><span>Gesture</span><span>Left bud</span><span>Right bud</span></div>';
+  GESTURES.forEach(g => {
+    const row = el('div', { class: 'trow' });
+    row.innerHTML = `<div class="g">${g.name}<small>${g.hint}</small></div>`;
+    ['L', 'R'].forEach(side => {
+      const cell = el('div');
+      cell.innerHTML = `<span class="lr-lab">${side === 'L' ? 'Left' : 'Right'}</span>`;
+      if (g.fixed) cell.appendChild(el('div', { class: 'fixed', text: g.fixed + ' (fixed)' }));
+      else {
+        const s = el('select', { class: 'select', 'aria-label': `${g.name}, ${side === 'L' ? 'left' : 'right'} bud` });
+        const curV = state.touch[side][g.k];
+        if (curV == null || !g.opts.includes(curV)) {
+          s.appendChild(el('option', { value: '', text: curV == null ? '--' : curV }));
+          if (curV == null && LIVE) { s.disabled = true; s.title = 'The buds have not reported this gesture yet'; }
+        }
+        g.opts.forEach(o => s.appendChild(el('option', { value: o, text: o })));
+        s.value = curV != null && g.opts.includes(curV) ? curV : '';
+        s.addEventListener('change', () => {
+          const label = `${side === 'L' ? 'Left' : 'Right'} ${g.name.toLowerCase()}: ${s.value}`;
+          if (!s.value) return;
+          state.touch[side][g.k] = s.value;
+          if (LIVE) send(label, '/api/gestures', { dev: side === 'L' ? 1 : 2, act: GESTURE_ACTS[g.k], func: GESTURE_FUNCS[s.value] }, relive);
+          else toast(`${label} (mock)`);
+        });
+        cell.appendChild(s);
+      }
+      row.appendChild(cell);
+    });
+    t.appendChild(row);
+  });
+}
+
+/* ================= features + hosts ================= */
+const FEATURES = [
+  { k: 'wear', t: 'In-ear wear detection', d: 'Pause playback when a bud comes out.' },
+  { k: 'game', t: 'Game mode (low latency)', d: 'Shorter audio buffer for games and calls.' },
+  { k: 'dual', t: 'Dual connection', d: 'Stay connected to two hosts at once.' },
+  { k: 'pnc', t: 'Personalized noise cancellation', d: 'Tune ANC to your ears using the fit test.' },
+  { k: 'golden', t: 'Golden Sound', d: 'Hearing-profile compensation tuned for you.' },
+  { k: 'hires', t: 'Hi-Res audio mode', d: 'Higher bitrate. Uses more battery and may limit dual connection.', badge: 'Note' },
+  { k: 'spatial', t: '3D spatial audio', d: 'Virtual surround for films and games. Not every host supports it.', badge: 'Note' }
+];
+function renderFeatures() {
+  const w = $('#featList');
+  w.innerHTML = '';
+  FEATURES.forEach(f => {
+    const row = el('div', { class: 'feat' });
+    const id = 'feat-' + f.k;
+    const unknown = state.toggles[f.k] == null;
+    row.innerHTML = `<div><div class="t" id="${id}">${f.t}${f.badge ? ` <span class="badge warn">${f.badge}</span>` : ''}${unknown ? ' <span class="badge">state unknown</span>' : ''}</div><div class="dsc">${f.d}</div></div>`;
+    const sw = el('button', { class: 'switch', role: 'switch', 'aria-checked': String(!!state.toggles[f.k]), 'aria-labelledby': id });
+    sw.addEventListener('click', () => setToggle(f.k, !state.toggles[f.k], true));
+    row.appendChild(sw);
+    w.appendChild(row);
+  });
+}
+function setToggle(k, v, user) {
+  state.toggles[k] = v;
+  if (k === 'dual' && !v && !LIVE) enforceSingle(user); // live: the buds decide which hosts stay
+  renderFeatures(); renderHosts(); markScene();
+  if (!user) return;
+  const label = `${FEATURES.find(f => f.k === k).t} ${v ? 'on' : 'off'}`;
+  if (LIVE) send(label, '/api/feature', { id: FEATURE_IDS[k], on: v }, relive);
+  else toast(`${label} (mock)`);
+}
+function enforceSingle(user) {
+  let dropped = [];
+  state.hosts.forEach(h => { if (h.on && h.id !== 'pc') { h.on = false; dropped.push(h.name); } });
+  state.audioHost = 'pc';
+  if (dropped.length && user) setTimeout(() => toast(`Dual connection off: ${dropped.join(', ')} moved to standby (mock)`), 300);
+}
+let chooserFor = null;
+const isThisPc = h => !!h.thisHost || h.id === 'pc';
+function hostConnect(h, on) {
+  return send(`${h.name} ${on ? 'connect' : 'disconnect'}`, '/api/dual/connect', { mac: h.rawMac || h.mac, connect: on }, relive);
+}
+function renderHosts() {
+  const list = $('#hostList');
+  const sw = M().hostSwitch;
+  const dual = LIVE ? state.toggles.dual !== false : state.toggles.dual;
+  $('#hostRule').textContent = !sw ? 'State only' : dual ? 'Dual: up to 2' : 'Single: 1 host';
+  $('#hostNote').textContent = !sw
+    ? `${devLabel()} reports host state only. Switching hosts needs Nord Buds 4 Pro.`
+    : dual ? 'Two hosts can be connected at once. You choose which two.' : 'Dual connection is off, so only This PC stays connected.';
+  list.innerHTML = '';
+  if (!state.hosts.length) {
+    list.appendChild(el('p', { class: 'small muted', style: 'margin:0', text: LIVE || MODE === 'pending' ? 'Waiting for the paired host list from the buds.' : 'No paired hosts.' }));
+    return;
+  }
+  const connected = state.hosts.filter(h => h.on);
+  state.hosts.forEach(h => {
+    const row = el('div', { class: 'host' + (h.on ? ' on' : '') });
+    const playing = !LIVE && h.on && state.audioHost === h.id; // which host plays audio is not reported by the bridge
+    row.innerHTML = `<div class="hic">${icon(h.kind)}</div>
+      <div style="min-width:0"><div class="hn">${escapeHtml(h.name)}${isThisPc(h) ? ' <span class="badge acc">This PC</span>' : ''}</div>
+      <div class="hm"><span>${escapeHtml(h.mac)}</span><span class="st ${h.on ? 'on' : ''}">${h.on ? 'Connected' : 'Standby'}</span>${playing ? '<span class="st-play" style="display:inline-flex;gap:6px;align-items:center;color:var(--accent)"><span class="playing" aria-hidden="true"><i></i><i></i><i></i></span>Playing audio</span>' : ''}</div></div>
+      <div class="acts"></div>`;
+    const acts = $('.acts', row);
+    if (sw) {
+      if (!LIVE && h.on && !playing) {
+        const mv = el('button', { class: 'btn sm', text: 'Move audio here' });
+        mv.addEventListener('click', () => { state.audioHost = h.id; renderHosts(); toast(`Audio moved to ${h.name} (mock)`); });
+        acts.appendChild(mv);
+      }
+      if (h.on) {
+        const dc = el('button', { class: 'btn sm ghost', text: 'Disconnect' });
+        if (isThisPc(h)) { dc.disabled = true; dc.title = 'This PC runs Hello Melody, so it cannot be disconnected from inside the app'; dc.setAttribute('aria-label', 'Disconnect This PC (not available from inside the app)'); }
+        else if (LIVE && !h.canDisconnect) { dc.disabled = true; dc.title = 'The buds do not allow disconnecting this host right now'; }
+        else dc.addEventListener('click', () => {
+          chooserFor = null;
+          if (LIVE) { h.on = false; renderHosts(); hostConnect(h, false); return; }
+          h.on = false; if (state.audioHost === h.id) state.audioHost = 'pc'; renderHosts(); toast(`${h.name} disconnected (mock)`);
+        });
+        acts.appendChild(dc);
+      } else {
+        const cn = el('button', { class: 'btn sm', text: 'Connect' });
+        if (!dual) { cn.disabled = true; cn.title = 'Turn on dual connection to add a second host'; }
+        else if (LIVE && !h.canConnect) { cn.disabled = true; cn.title = 'The buds do not allow connecting this host right now'; }
+        cn.addEventListener('click', () => {
+          if (connected.length >= 2) { chooserFor = h.id; renderHosts(); const first = $('.chooser button:not(:disabled)'); if (first) first.focus(); return; }
+          if (LIVE) { h.on = true; renderHosts(); hostConnect(h, true); return; }
+          h.on = true; renderHosts(); toast(`${h.name} connected (mock)`);
+        });
+        acts.appendChild(cn);
+      }
+    }
+    if (sw && chooserFor === h.id) {
+      const ch = el('div', { class: 'chooser', role: 'group', 'aria-label': 'Disconnect which one?' });
+      ch.innerHTML = `<p>Disconnect which one?</p><span class="small muted">Two hosts are already connected. Pick one to swap for ${escapeHtml(h.name)}.</span>`;
+      const r = el('div', { class: 'row' });
+      connected.forEach(c => {
+        const b = el('button', { class: 'btn sm', html: `${icon(c.kind)}${escapeHtml(c.name)}` });
+        if (isThisPc(c)) { b.disabled = true; b.title = 'This PC cannot be disconnected from inside the app'; b.setAttribute('aria-label', 'This PC (cannot be disconnected here)'); }
+        else if (LIVE && !c.canDisconnect) { b.disabled = true; b.title = 'The buds do not allow disconnecting this host right now'; }
+        else b.addEventListener('click', async () => {
+          chooserFor = null;
+          if (LIVE) {
+            c.on = false; h.on = true; renderHosts();
+            const r1 = await hostConnect(c, false);
+            if (r1.ok) hostConnect(h, true);
+            return;
+          }
+          c.on = false; h.on = true;
+          if (state.audioHost === c.id) state.audioHost = h.id;
+          renderHosts(); toast(`${c.name} disconnected, ${h.name} connected (mock)`);
+        });
+        r.appendChild(b);
+      });
+      const cancel = el('button', { class: 'btn sm ghost', text: 'Cancel' });
+      cancel.addEventListener('click', () => { chooserFor = null; renderHosts(); });
+      r.appendChild(cancel);
+      ch.appendChild(r);
+      row.appendChild(ch);
+    }
+    list.appendChild(row);
+  });
+}
+
+/* ================= ear splitter ================= */
+let splitMsg = ''; // live: honest empty/unavailable message
+function routeVols(a) {
+  if (a.lv != null) return [a.lv, a.rv];
+  const v = a.active ? a.vol : 0;
+  return a.route === 'left' ? [v, 0] : a.route === 'right' ? [0, v] : [v, v];
+}
+function renderSplitter() {
+  const lanes = { left: $('#laneL'), both: $('#laneB'), right: $('#laneR') };
+  Object.values(lanes).forEach(l => { l.innerHTML = ''; });
+  const counts = { left: 0, both: 0, right: 0 };
+  state.apps.forEach(a => {
+    const lane = lanes[a.route] ? a.route : 'both';
+    counts[lane]++;
+    lanes[lane].appendChild(el('span', { class: 'app-chip' + (a.active ? '' : ' inactive'), text: a.name }));
+  });
+  $('#cntL').textContent = counts.left; $('#cntB').textContent = counts.both; $('#cntR').textContent = counts.right;
+  $('#sessCount').textContent = state.apps.length || !LIVE ? `${state.apps.filter(a => a.active).length} active · ${state.apps.length} sessions` : '';
+  const wrap = $('#sessions');
+  wrap.innerHTML = '';
+  if (!state.apps.length) {
+    wrap.appendChild(el('p', { class: 'small muted', style: 'margin:0', text: splitMsg || (LIVE ? 'No audio apps detected yet. Play something, then Refresh apps.' : 'No audio sessions.') }));
+  }
+  const live = LIVE;
+  $('#btnResetStereo').disabled = live && !state.apps.length;
+  state.apps.forEach((a, idx) => {
+    const [l, r] = routeVols(a);
+    const row = el('div', { class: 'sess' });
+    row.innerHTML = `<div class="app-ico" aria-hidden="true">${escapeHtml((a.name || '?')[0])}</div>
+      <div style="min-width:0"><div class="an">${escapeHtml(a.name)}</div><div class="ap">${escapeHtml(a.proc)} · <span class="st ${a.active ? 'on' : ''}">${a.active ? 'Active' : 'Inactive'}</span></div></div>
+      <div class="vols" aria-label="Volume left ${l} percent, right ${r} percent"><div><span>L</span><span class="bar"><i style="width:${l}%"></i></span><span>${l}%</span></div><div><span>R</span><span class="bar"><i style="width:${r}%"></i></span><span>${r}%</span></div></div>`;
+    const seg = el('div', { class: 'seg plain small', role: 'radiogroup', 'aria-label': `${a.name} ear route` });
+    seg.innerHTML = '<button role="radio" data-v="left">Left</button><button role="radio" data-v="both">Both</button><button role="radio" data-v="right">Right</button>';
+    row.appendChild(seg);
+    syncRadios(seg, a.route);
+    radioGroup(seg, async v => {
+      const label = `${a.name} → ${v === 'both' ? 'both ears' : v + ' ear'}`;
+      a.route = v; renderSplitter();
+      const segNow = $$('#sessions .seg')[idx];
+      const nb = segNow && $(`[data-v="${v}"]`, segNow); if (nb) nb.focus();
+      if (!live) { toast(`${label} (mock)`); return; }
+      await send(label, '/api/audio/split', { key: a.key, pid: a.pid, processName: a.proc, mode: v });
+      loadSessions(true);
+    });
+    wrap.appendChild(row);
+  });
+}
+/* live: GET /api/audio/sessions -> { supported, error, deviceName, sessions:[{ key, processId, processName, displayTitle, state, channelMode, leftVolume, rightVolume }] } */
+async function loadSessions(quiet) {
+  if (!LIVE) return;
+  const resp = await HMBridge.get('/api/audio/sessions');
+  if (!resp) {
+    state.apps = [];
+    splitMsg = 'Ear Splitter needs the audio bridge, not in the Rust bridge yet.';
+    $('#endpointBadge').textContent = 'Audio bridge unavailable';
+    if (!quiet) toast("Ear Splitter isn't in the Rust bridge yet");
+  } else if (resp.supported === false) {
+    state.apps = [];
+    splitMsg = resp.error || 'The Windows audio session mixer is unavailable.';
+    $('#endpointBadge').textContent = resp.deviceName || 'Default output';
+  } else {
+    splitMsg = '';
+    $('#endpointBadge').textContent = resp.deviceName || 'Default output';
+    const pct = v => Math.round((v == null ? 1 : v) * 100);
+    state.apps = (resp.sessions || []).map(s => ({
+      id: s.key, key: s.key, pid: s.processId, name: s.displayTitle || s.processName || 'App', proc: s.processName || '',
+      active: s.state === 'Active', route: s.channelMode || 'both', lv: pct(s.leftVolume), rv: pct(s.rightVolume)
+    }));
+    if (!quiet) toast('Audio sessions refreshed');
+  }
+  renderSplitter();
+}
+$('#btnRefreshApps').addEventListener('click', () => {
+  if (LIVE) { loadSessions(false); return; }
+  state.apps.forEach(a => { if (Math.random() < .35) a.active = !a.active; a.vol = clamp(a.vol + Math.round((Math.random() - .5) * 20), 20, 100); });
+  renderSplitter(); toast('Audio sessions refreshed (mock)');
+});
+$('#btnResetStereo').addEventListener('click', async () => {
+  if (LIVE) { await send('Reset to stereo', '/api/audio/reset', {}); loadSessions(true); return; }
+  state.apps.forEach(a => { a.route = 'both'; }); renderSplitter(); toast('All apps reset to stereo (mock)');
+});
+
+/* ================= developer dock ================= */
+const logBuf = [];
+let frames = 0;
+const hex2 = n => n.toString(16).toUpperCase().padStart(2, '0');
+function frame(cmd, payload) {
+  const p = payload.trim();
+  const len = p ? p.split(/\s+/).length : 0;
+  return `AA ${hex2(len + 4)} 00 00 ${cmd.slice(0, 2)} ${cmd.slice(2, 4)} ${hex2(len)}${p ? ' ' + p : ''}`.toUpperCase();
+}
+function ts() { const d = new Date(); return d.toTimeString().slice(0, 8) + '.' + String(d.getMilliseconds()).padStart(3, '0'); }
+function logLine(dir, text, stamp) {
+  if ($('#logPause').checked && dir !== 'ERR' && dir !== 'SYS') return;
+  frames++;
+  logBuf.push({ dir, text: `${stamp || ts()}  ${dir.padEnd(3)}  ${text}` });
+  if (logBuf.length > 250) logBuf.shift();
+  $('#dockLive').textContent = `${frames} frames${$('#logPause').checked ? ' · paused' : ''}`;
+  if (!$('#dockPanel').hidden) {
+    const log = $('#log');
+    const atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 30;
+    const cls = { TX: 'tx', RX: 'rx', SYS: 'sys', ERR: 'er' }[dir] || 'rx';
+    log.appendChild(el('div', { class: cls, text: logBuf[logBuf.length - 1].text }));
+    while (log.children.length > 250) log.firstChild.remove();
+    if (atBottom) log.scrollTop = log.scrollHeight;
+  }
+}
+function renderLog() {
+  const log = $('#log');
+  log.innerHTML = '';
+  logBuf.forEach(l => log.appendChild(el('div', { class: { TX: 'tx', RX: 'rx', SYS: 'sys', ERR: 'er' }[l.dir] || 'rx', text: l.text })));
+  log.scrollTop = log.scrollHeight;
+}
+/* live packets from the bridge (PacketLogEntry): timestamp dir command hex summary */
+const seenPk = new Set();
+function onPacket(p) {
+  if (!p) return;
+  if (p.id != null) { if (seenPk.has(p.id)) return; seenPk.add(p.id); if (seenPk.size > 2000) seenPk.clear(); }
+  const dir = String(p.dir || 'RX').toUpperCase();
+  logLine(dir, `${p.command || ''}  ${p.hex || ''}${p.summary ? '  · ' + p.summary : ''}`, p.timestamp || '');
+}
+async function sendRaw(cmd, payloadHex) {
+  const msg = $('#rawMsg');
+  msg.className = 'raw-msg';
+  const r = await HMBridge.post('/api/raw', { cmd, payloadHex });
+  if (r.missing) { msg.classList.add('err'); msg.textContent = "Raw frames aren't in the Rust bridge yet."; }
+  else if (!r.ok) { msg.classList.add('err'); msg.textContent = r.message || `Sending ${cmd} failed.`; logLine('ERR', `${cmd}: ${r.message || 'failed'}`); }
+  else msg.textContent = `${r.message || 'Sent'}: ${cmd}${payloadHex ? ' ' + payloadHex : ''}`;
+}
+const QQ = [
+  ['0100', 'Bitmap', () => '7F 3E 0C 91 00 04 2A 10'],
+  ['0103', 'ProductID', () => state.model === '4pro' ? '06 68 14' : '05 A1 C2'],
+  ['0105', 'Firmware', () => '31 31 2E 32 2E 34 2E 31'],
+  ['0106', 'Battery', () => `${hex2(state.bat.L)} ${hex2(state.bat.R)} ${hex2(state.bat.C)}`],
+  ['0109', 'Wear', () => $('#metaWear').textContent.replace(/ \/ /g, ' ')],
+  ['010C', 'ANC', () => ({ nc: '01', off: '00', transparency: '02' })[state.anc] + ' ' + ({ auto: '04', deep: '03', moderate: '02', mild: '01' })[state.depth]],
+  ['0108', 'Gestures', () => '01 02 03 04 07 01 02 04 03 08'],
+  ['0112', 'Devices', () => `${hex2(state.hosts.length)} ${hex2(state.hosts.filter(h => h.on).length)} 01 02`]
+];
+QQ.forEach(([cmd, name, resp]) => {
+  const b = el('button', { class: 'btn sm', text: `${cmd} ${name}`, type: 'button' });
+  b.addEventListener('click', () => {
+    if (LIVE) { sendRaw(cmd, ''); return; }
+    logLine('TX', frame(cmd, ''));
+    setTimeout(() => logLine('RX', frame(cmd.replace(/^01/, '81'), resp())), 120);
+  });
+  $('#qq').appendChild(b);
+});
+$('#rawForm').addEventListener('submit', e => {
+  e.preventDefault();
+  const cmd = $('#rawCmd').value.trim().toUpperCase(), pay = $('#rawPayload').value.trim().toUpperCase();
+  const msg = $('#rawMsg');
+  msg.className = 'raw-msg';
+  if (!/^[0-9A-F]{4}$/.test(cmd)) { msg.classList.add('err'); msg.textContent = 'Command must be 4 hex digits, e.g. 0106.'; return; }
+  if (pay && !/^([0-9A-F]{2})(\s?[0-9A-F]{2})*$/.test(pay)) { msg.classList.add('err'); msg.textContent = 'Payload must be hex bytes, e.g. 00 01.'; return; }
+  if (cmd.startsWith('03')) {
+    msg.classList.add('err'); msg.textContent = 'Firmware/OTA commands are blocked. Nothing was sent.';
+    logLine('ERR', `blocked ${cmd}: Firmware/OTA commands are blocked`);
+    toast('Firmware/OTA commands are blocked');
+    return;
+  }
+  const p = pay.replace(/\s/g, '').match(/.{2}/g);
+  if (LIVE) { sendRaw(cmd, p ? p.join(' ') : ''); return; }
+  logLine('TX', frame(cmd, p ? p.join(' ') : ''));
+  setTimeout(() => logLine('RX', frame((parseInt(cmd.slice(0, 2), 16) | 0x80).toString(16).toUpperCase().padStart(2, '0') + cmd.slice(2), '00')), 140);
+  msg.textContent = `Sent ${cmd} (mock)`;
+});
+$('#logClear').addEventListener('click', () => { logBuf.length = 0; renderLog(); });
+$('#logPause').addEventListener('change', e => { $('#dockLive').textContent = `${frames} frames${e.target.checked ? ' · paused' : ''}`; logLine('SYS', e.target.checked ? 'log paused' : 'log resumed'); });
+$('#dockToggle').addEventListener('click', e => {
+  const p = $('#dockPanel'), open = p.hidden;
+  p.hidden = !open; e.currentTarget.setAttribute('aria-expanded', open);
+  if (open) renderLog();
+});
+const STREAM = ['0106', '0109', '010C', '0112'];
+setInterval(() => {
+  if (!DEMO() || state.conn !== 'connected') return; // fake packet stream: demo only
+  const cmd = STREAM[Math.floor(Math.random() * STREAM.length)];
+  const q = QQ.find(x => x[0] === cmd);
+  logLine('TX', frame(cmd, ''));
+  setTimeout(() => logLine('RX', frame(cmd.replace(/^01/, '81'), q[2]())), 90);
+}, 1800);
+
+/* ================= drawer ================= */
+const drawer = $('#drawer'), scrim = $('#scrim');
+let lastFocus = null;
+function openDrawer() {
+  lastFocus = document.activeElement;
+  loadTargets();
+  drawer.classList.add('open'); scrim.classList.add('open');
+  $('#btnCustomize').setAttribute('aria-expanded', 'true');
+  setTimeout(() => $('#drawerClose').focus(), 50);
+}
+function closeDrawer() {
+  if (!drawer.classList.contains('open')) return;
+  drawer.classList.remove('open'); scrim.classList.remove('open');
+  $('#btnCustomize').setAttribute('aria-expanded', 'false');
+  if (lastFocus) lastFocus.focus();
+}
+$('#btnCustomize').addEventListener('click', openDrawer);
+$('#drawerClose').addEventListener('click', closeDrawer);
+scrim.addEventListener('click', closeDrawer);
+drawer.addEventListener('keydown', e => {
+  if (e.key !== 'Tab') return;
+  const f = $$('button:not(:disabled), select, input, [tabindex="0"]', drawer).filter(x => x.offsetParent !== null);
+  if (!f.length) return;
+  if (e.shiftKey && document.activeElement === f[0]) { e.preventDefault(); f[f.length - 1].focus(); }
+  else if (!e.shiftKey && document.activeElement === f[f.length - 1]) { e.preventDefault(); f[0].focus(); }
+});
+radioGroup($('#dTheme'), v => { prefs.theme = v; applyPrefs(); });
+radioGroup($('#dMode'), v => { prefs.clean = v === 'clean'; if (!prefs.clean && !prefs.hidden.dev) $('#devDock').hidden = false; applyPrefs(); });
+radioGroup($('#dDensity'), v => { prefs.density = v; applyPrefs(); });
+ACCENTS.forEach(a => {
+  const b = el('button', { class: 'swatch', role: 'radio', 'data-v': a.id, 'aria-label': a.name, title: a.name });
+  b.style.background = `linear-gradient(135deg, ${a.dark} 50%, ${a.light} 50%)`;
+  $('#swatches').appendChild(b);
+});
+radioGroup($('#swatches'), v => { prefs.accent = v; applyPrefs(); });
+$('#cursorSw').addEventListener('click', () => { prefs.cursor = !prefs.cursor; applyPrefs(); });
+const WIDGETS = [['studio', 'EQ studio'], ['scenes', 'Scenes'], ['noise', 'Noise control'], ['power', 'Power & wear'], ['touch', 'Touch controls'], ['features', 'Features & hosts'], ['splitter', 'Ear Splitter'], ['dev', 'Developer dock']];
+WIDGETS.forEach(([w, n]) => {
+  const l = el('label', { class: 'check small' });
+  l.innerHTML = `<input type="checkbox" data-w="${w}"> ${n}`;
+  $('input', l).addEventListener('change', e => { prefs.hidden[w] = !e.target.checked; applyPrefs(); });
+  $('#wtoggles').appendChild(l);
+});
+/* live: the target list is the PC's paired Bluetooth devices (GET /api/devices) */
+async function loadTargets() {
+  if (!LIVE) return;
+  const sel = $('#targetSel');
+  const keep = sel.value;
+  const devs = await HMBridge.devices();
+  sel.innerHTML = '';
+  if (!devs.length) sel.appendChild(el('option', { value: '', text: 'No paired buds found' }));
+  devs.forEach(d => {
+    const mac = d.mac || d.address || '';
+    const name = String(d.name || 'Bluetooth device').replace(/^OnePlus\s+/i, '');
+    sel.appendChild(el('option', { value: mac, text: `${name} · ${HMBridge.maskMac(mac)}${d.connected ? ' · connected' : ''}` }));
+  });
+  if (keep && devs.some(d => (d.mac || d.address) === keep)) sel.value = keep;
+  else { const best = devs.find(d => d.hasVendorService) || devs[0]; if (best) sel.value = best.mac || best.address || ''; }
+}
+$('#targetConnect').addEventListener('click', () => {
+  if (LIVE) {
+    const mac = $('#targetSel').value;
+    if (!mac) { toast('Pick paired buds first'); return; }
+    send('Connect', '/api/connect', { mac });
+    return;
+  }
+  const m = $('#targetSel').value;
+  if (m === state.model) { toast(`${M().name} is already the target`); return; }
+  switchModel(m);
+});
+function switchModel(m) {
+  state.model = m;
+  state.eqSel = 'balanced';
+  chooserFor = null;
+  $('#devName').textContent = M().name;
+  $('#devBadge').textContent = `${M().name} · ${M().pid}`;
+  $('#hwPid').textContent = M().pid; $('#metaPid').textContent = M().pid;
+  $('#endpointBadge').textContent = `${M().name} · Stereo`;
+  $('#targetSel').value = m;
+  shown = target();
+  buildBands(); renderQuick(); renderEqLists();
+  views.forEach(v => v.build(true));
+  renderScenes(); renderHosts(); renderHeroNow();
+  setConn('reconnecting');
+  setTimeout(() => { setConn('connected'); toast(`Connected to ${M().name} (mock)`); }, 1200);
+}
+$('#btnCheck').addEventListener('click', async e => {
+  const b = e.currentTarget; b.disabled = true; $('#checkRes').textContent = 'Checking…';
+  if (LIVE) {
+    const r = await HMBridge.post('/api/update/check', {});
+    b.disabled = false;
+    $('#checkRes').textContent = r.missing ? "Update check isn't in the Rust bridge yet." : (r.message || (r.ok ? 'Check finished.' : 'Update check failed.'));
+    if (r.missing) toast("Update check isn't in the Rust bridge yet");
+    return;
+  }
+  setTimeout(() => {
+    b.disabled = false;
+    $('#checkRes').textContent = 'Hello Melody v0.2.0 is available for the desktop app.';
+    $('#updateBanner').hidden = false;
+  }, 1200);
+});
+$('#btnReset').addEventListener('click', () => {
+  prefs = DEFAULT_PREFS(); savePrefs();
+  if (LIVE) {
+    // live: only the layout resets; device state stays whatever the buds report
+    $('#devDock').hidden = false;
+    applyPrefs(); relive();
+    toast('Layout reset');
+    return;
+  }
+  const keepConn = state.conn;
+  state = DEFAULT_STATE(); state.conn = keepConn;
+  MODELS['4pro'].list = MODELS['4pro'].presets(); MODELS['3pro'].list = MODELS['3pro'].presets();
+  $('#devDock').hidden = false;
+  $('#alertBanner').hidden = false; $('#updateBanner').hidden = false;
+  switchModelQuiet();
+  applyPrefs();
+  toast('Layout and defaults reset');
+});
+function switchModelQuiet() {
+  $('#devName').textContent = M().name;
+  $('#devBadge').textContent = `${M().name} · ${M().pid}`;
+  $('#hwPid').textContent = M().pid; $('#metaPid').textContent = M().pid;
+  $('#endpointBadge').textContent = `${M().name} · Stereo`;
+  $('#targetSel').value = state.model;
+  shown = target();
+  buildBands(); renderQuick(); renderEqLists(); views.forEach(v => v.build(true));
+  renderDial(); setAnc(state.anc, false); renderCycle(); renderScenes(); renderTouch(); renderFeatures(); renderHosts(); renderSplitter(); renderPower();
+}
+
+/* ================= live bridge -> page ================= */
+const sig = {};
+function changed(key, val, force) { const j = JSON.stringify(val); if (!force && sig[key] === j) return false; sig[key] = j; return true; }
+function fitGains(g) {
+  const n = M().freqs.length;
+  const out = (g || []).slice(0, n).map(v => clamp(Math.round(+v || 0), -6, 6));
+  while (out.length < n) out.push(0);
+  return out;
+}
+function hostKind(h) {
+  if (h.thisHost) return 'pc';
+  const s = String(h.name || '').toLowerCase();
+  if (/\btv\b|television/.test(s)) return 'tv';
+  if (/ipad|tablet|\btab\b/.test(s)) return 'tablet';
+  if (/laptop|book|desktop|\bpc\b/.test(s)) return 'laptop';
+  return 'phone';
+}
+const FUNC_LABEL = Object.fromEntries(Object.entries(GESTURE_FUNCS).map(([k, v]) => [v, k]));
+let liveFirst = true, lastErr = null;
+
+/* onState: map HMBridge.normalize() output into the page state, then re-render what it touches */
+function applyLive(n, force) {
+  liveN = n;
+  updatedAgo = 0;
+  const m = { pro4: '4pro', pro3: '3pro' }[n.model];
+  const modelChanged = !!m && m !== state.model;
+  if (m) state.model = m;
+  if (modelChanged) chooserFor = null;
+
+  // header, hardware line, dev dock meta
+  const name = n.name || 'Hello Melody';
+  $('#devName').textContent = name;
+  $('#devBadge').textContent = `${name} · ${n.pid || '--'}`;
+  $('#hwPid').textContent = n.pid || '--';
+  $('#metaPid').textContent = n.pid || '--';
+  $('#metaBitmap').textContent = n.bitmapHex || '--';
+  $('#connPill').title = n.statusText || '';
+
+  // power & wear
+  const b = n.battery || {};
+  state.bat = { L: b.left ? b.left.level : null, R: b.right ? b.right.level : null, C: b.case ? b.case.level : null };
+  state.budChg = { L: !!(b.left && b.left.charging), R: !!(b.right && b.right.charging) };
+  state.caseCharging = !!(b.case && b.case.charging);
+  state.caseStale = !!(b.case && b.case.stale);
+  state.wear = { L: n.wear.left, R: n.wear.right };
+  state.lid = n.lidClosed === true ? 'closed' : n.lidClosed === false ? 'open' : 'unknown';
+  state.mac = n.mac || null;
+  state.firmware = n.firmware || null;
+
+  // noise control
+  state.anc = n.anc.mode || null;
+  if (n.anc.depth) state.depth = n.anc.depth;
+  const hold = (n.ancHoldModes || []).map(x => String(x).toLowerCase());
+  state.cycle = { nc: hold.includes('anc') || hold.includes('nc'), transparency: hold.includes('transparency'), off: hold.includes('off') };
+
+  // EQ: custom slots from the buds; local unsaved edits survive state pushes
+  const fresh = (n.eq.custom || []).map((c, i) => ({ id: 'w' + c.id, wireId: c.id, name: c.name || `Slot ${i + 1}`, gains: fitGains(c.gains), dirty: false }));
+  if (!modelChanged) {
+    slots().forEach(s => {
+      if (!s.dirty) return;
+      const i = s.wireId == null ? -1 : fresh.findIndex(f => f.wireId === s.wireId);
+      if (i >= 0) fresh[i] = s;
+      else if (s.wireId == null && fresh.length < 3) fresh.push(s);
+    });
+  }
+  state.slots[state.model] = fresh;
+  const c0 = findEq(state.eqSel);
+  const editing = c0 && c0.kind === 'slot' && c0.item.dirty;
+  if (!editing) {
+    const id = n.eq.activeId, wire = EQ_WIRE[state.model];
+    const pre = id == null ? null : Object.keys(wire).find(k => wire[k] === id);
+    const sel = fresh.find(s => s.wireId != null && s.wireId === id) || fresh.find((s, i) => n.eq.custom[i] && n.eq.custom[i].selected);
+    if (pre) state.eqSel = pre;
+    else if (sel) state.eqSel = sel.id;
+  }
+
+  // BassWave
+  if (force || Date.now() > bassBusyUntil) {
+    const bw = n.bassWave || {};
+    state.bass = clamp(Math.round(+bw.level || 0), -10, 10);
+    const bwOn = n.features ? n.features.bassWave : null;
+    state.bassOn = bwOn == null ? true : !!bwOn;
+  }
+
+  // feature switches (null = the buds have not reported it)
+  const f = n.features || {};
+  Object.keys(FEATURE_KEYS).forEach(k => { const v = f[FEATURE_KEYS[k]]; state.toggles[k] = v == null ? null : !!v; });
+
+  // gestures: dev 1 = left, 2 = right
+  const gs = n.gestures || [];
+  ['L', 'R'].forEach((side, si) => GESTURES.forEach(g => {
+    if (g.fixed) return;
+    const bnd = gs.find(x => x.dev === si + 1 && x.act === GESTURE_ACTS[g.k] && x.button !== 6);
+    state.touch[side][g.k] = bnd ? (FUNC_LABEL[bnd.func] || `Function 0x${hex2(bnd.func)}`) : null;
+  }));
+
+  // paired hosts
+  state.hosts = (n.hosts || []).map(h => ({
+    id: h.rawMac || h.mac, rawMac: h.rawMac, mac: h.mac || '--', name: h.name || h.mac || 'Unknown host', kind: hostKind(h),
+    on: h.connected, thisHost: h.thisHost, canConnect: h.canConnect, canDisconnect: h.canDisconnect
+  }));
+
+  // find ring
+  const fb = $('#btnFind');
+  clearTimeout(findTimer);
+  fb.setAttribute('aria-pressed', String(!!n.findRing));
+  $('.lbl', fb).textContent = n.findRing ? 'Stop ringing' : 'Find Buds';
+
+  // bridge error -> the notice strip (no fake signal warning in live)
+  // keep the error up through retry cycles; clear it once the buds connect
+  if (n.errorText) {
+    if (n.errorText !== lastErr) {
+      const ab = $('#alertBanner');
+      $('.msg', ab).textContent = n.errorText;
+      ab.hidden = false;
+    }
+    lastErr = n.errorText;
+  } else if (n.link === 'connected' && lastErr) {
+    $('#alertBanner').hidden = true;
+    lastErr = null;
+  }
+
+  // render
+  setConn(n.link, n.bridgeDown ? 'Bridge offline' : null); // also renders power + "updated" line
+  if (modelChanged || liveFirst) { buildBands(); renderQuick(); views.forEach(v => v.build(true)); renderScenes(); }
+  if (changed('eq', [state.model, state.eqSel, fresh], force)) renderEqLists();
+  const tg = target();
+  if (tg.length !== morphTo.length || tg.some((v, i) => Math.abs(v - morphTo[i]) > .01)) animateTo();
+  renderDial();
+  setAnc(state.anc, false);
+  renderCycle();
+  if (changed('touch', state.touch, force)) renderTouch();
+  if (changed('feat', state.toggles, force)) renderFeatures();
+  if (changed('hosts', [state.hosts, state.toggles.dual, state.model], force)) renderHosts();
+  renderHeroNow();
+  markScene();
+  renderFit();
+  if (liveFirst) { liveFirst = false; (n.packets || []).forEach(onPacket); }
+}
+
+/* onMode: 'live' (Rust bridge answered) or 'demo' (built-in mock data) */
+function onMode(mode) {
+  MODE = mode;
+  LIVE = mode === 'live';
+  document.documentElement.dataset.data = mode;
+  $('#demoBadge').hidden = LIVE;
+  $('#footMode').textContent = LIVE ? 'Studio EQ design · v0.1.0' : 'Studio EQ design · demo data · v0.1.0';
+  if (LIVE) {
+    $('#updateBanner').hidden = true; // no fake "update available" in live
+    $('#alertBanner').hidden = true;
+    state.apps = []; renderSplitter();
+    renderHosts(); renderAgo();
+    logLine('SYS', `live · Hello Melody bridge at ${location.host}`);
+    loadTargets();
+    loadSessions(true);
+  } else {
+    if (MAYBE_LIVE) {
+      // started blank while probing for the bridge: load the demo data now
+      const keepScenes = state.customScenes;
+      state = DEFAULT_STATE(); state.customScenes = keepScenes;
+      $('#alertBanner').hidden = false; $('#updateBanner').hidden = false;
+      switchModelQuiet();
+    }
+    updatedAgo = 0;
+    setConn(state.conn);
+    logLine('SYS', 'bridge ready · RFCOMM link up · product 066814');
+  }
+}
+
+/* ================= keyboard ================= */
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') {
+    if (drawer.classList.contains('open')) { closeDrawer(); return; }
+    if (chooserFor) { const id = chooserFor; chooserFor = null; renderHosts(); const row = $$('#hostList .host')[state.hosts.findIndex(h => h.id === id)]; const b = row && $('button', row); if (b) b.focus(); return; }
+    return;
+  }
+  const t = e.target;
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  if (t.closest && t.closest('input, select, textarea, [contenteditable="true"]')) return;
+  if (drawer.classList.contains('open')) return;
+  const k = e.key.toLowerCase();
+  if (k === '1') setAnc('nc', true, 'deep');
+  else if (k === '2') setAnc('transparency', true);
+  else if (k === '3') setAnc('off', true);
+  else if (k === 'g') setToggle('game', !state.toggles.game, true);
+  else if (k === 'r') refreshTelemetry();
+});
+
+/* ================= init ================= */
+shown = target();
+buildBands();
+renderQuick();
+views = [CurveView($('#heroEq'), true), CurveView($('#studioEq'), false)];
+renderEqLists();
+renderDial();
+setAnc(state.anc, false);
+renderCycle();
+renderScenes();
+renderTouch();
+renderFeatures();
+renderHosts();
+renderSplitter();
+renderPower();
+applyPrefs();
+if (MAYBE_LIVE) {
+  // probing for the Rust bridge: show no mock data or mock banners meanwhile
+  $('#updateBanner').hidden = true; $('#alertBanner').hidden = true;
+  setConn('reconnecting', 'Finding bridge');
+} else setConn(state.conn);
+// live when served by the Rust bridge, demo otherwise (file://, static host, ?demo)
+if (window.HMBridge) HMBridge.start({ onState: n => applyLive(n), onPacket, onMode });
+else onMode('demo');
+requestAnimationFrame(specLoop);
+// intro morph: rise from flat into the current curve
+if (!reduce) { shown = shown.map(() => 0); setTimeout(animateTo, 350); }
+if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => placeThumb(ancSeg));
+</script>
+</body>
+</html>

@@ -17,7 +17,7 @@ See [CREDITS.md](CREDITS.md).
 Early Rust rewrite (`v0.1.0`):
 
 - OPOv1 framing + product-ID catalog in Rust
-- Localhost control UI (adapted from upstream `wwwroot`, MIT)
+- Localhost control UI in two designs, Calm (`/`) and Studio EQ (`/studio.html`), plain HTML/CSS/JS over the bridge API; controls the bridge does not support yet say so
 - Windows RFCOMM session bridge (in progress)
 
 ## Build
