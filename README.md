@@ -22,8 +22,12 @@ Early Rust rewrite (`v0.1.0`):
 
 ## Build
 
+Requires **Rust stable** and **Visual Studio 2022 Build Tools** (MSVC C++ workload / `link.exe`).
+
 ```powershell
-# Requires Rust stable + Windows
+# From an MSVC developer prompt, or after:
+#   & "C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\VC\Auxiliary\Build\vcvars64.bat"
+
 cargo test
 cargo run -- --headless
 # UI: http://127.0.0.1:5188

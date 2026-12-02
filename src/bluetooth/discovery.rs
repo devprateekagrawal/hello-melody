@@ -5,6 +5,7 @@ use windows::Win32::Devices::Bluetooth::{
     BluetoothEnumerateInstalledServices, BluetoothFindDeviceClose, BluetoothFindFirstDevice,
     BluetoothFindNextDevice, BLUETOOTH_DEVICE_INFO, BLUETOOTH_DEVICE_SEARCH_PARAMS,
 };
+use windows::Win32::Foundation::ERROR_SUCCESS;
 
 use crate::protocol::codec::{SPP_UUID_FALLBACK, SPP_UUID_PRIMARY};
 
@@ -30,6 +31,10 @@ pub fn parse_mac(mac: &str) -> anyhow::Result<u64> {
     Ok(u64::from_str_radix(&hex, 16)?)
 }
 
+fn bt_addr_u64(addr: windows::Win32::Devices::Bluetooth::BLUETOOTH_ADDRESS) -> u64 {
+    unsafe { addr.Anonymous.ullLong }
+}
+
 fn vendor_guids() -> [GUID; 2] {
     [
         GUID::from_u128(SPP_UUID_FALLBACK.as_u128()),
@@ -40,7 +45,7 @@ fn vendor_guids() -> [GUID; 2] {
 pub fn get_paired_devices() -> Vec<BtPairedDevice> {
     let mut list = Vec::new();
     unsafe {
-        let mut search = BLUETOOTH_DEVICE_SEARCH_PARAMS {
+        let search = BLUETOOTH_DEVICE_SEARCH_PARAMS {
             dwSize: std::mem::size_of::<BLUETOOTH_DEVICE_SEARCH_PARAMS>() as u32,
             fReturnAuthenticated: true.into(),
             fReturnRemembered: true.into(),
@@ -64,9 +69,13 @@ pub fn get_paired_devices() -> Vec<BtPairedDevice> {
             let mut has_vendor = false;
             let mut guids = [GUID::default(); 32];
             let mut count = guids.len() as u32;
-            if BluetoothEnumerateInstalledServices(None, &info, &mut count, Some(guids.as_mut_ptr()))
-                .is_ok()
-            {
+            let status = BluetoothEnumerateInstalledServices(
+                None,
+                &info,
+                &mut count,
+                Some(guids.as_mut_ptr()),
+            );
+            if status == ERROR_SUCCESS.0 {
                 let n = (count as usize).min(guids.len());
                 for g in &guids[..n] {
                     if vendors.iter().any(|v| v == g) {
@@ -77,15 +86,17 @@ pub fn get_paired_devices() -> Vec<BtPairedDevice> {
             }
 
             let name = String::from_utf16_lossy(
-                &info.szName
+                &info
+                    .szName
                     .iter()
                     .copied()
                     .take_while(|&c| c != 0)
                     .collect::<Vec<_>>(),
             );
-            let mac = format_mac(info.Address);
+            let address = bt_addr_u64(info.Address);
+            let mac = format_mac(address);
             list.push(BtPairedDevice {
-                address: info.Address,
+                address,
                 mac: mac.clone(),
                 name: if name.is_empty() { mac } else { name },
                 connected: info.fConnected.as_bool(),

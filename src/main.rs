@@ -36,7 +36,7 @@ async fn main() -> anyhow::Result<()> {
     );
 
     let session = hello_melody::session::SessionHandle::new();
-    session.spawn_background();
+    session.clone().spawn_background();
     hello_melody::server::serve(session, wwwroot, port).await
 }
 

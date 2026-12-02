@@ -8,13 +8,15 @@ use anyhow::{anyhow, Result};
 use uuid::Uuid;
 use windows::core::GUID;
 use windows::Win32::Networking::WinSock::{
-    closesocket, connect, recv, send, setsockopt, socket, WSAStartup, AF_BTH, INVALID_SOCKET,
+    closesocket, connect, recv, send, setsockopt, socket, WSAStartup, INVALID_SOCKET,
     SEND_RECV_FLAGS, SOCKADDR, SOCKET, SOCK_STREAM, SOL_SOCKET, SO_SNDTIMEO, WSADATA,
 };
 
 use crate::protocol::codec::{SPP_UUID_FALLBACK, SPP_UUID_PLAIN, SPP_UUID_PRIMARY};
 use crate::protocol::wire::{OpoMessage, OpoPacketFramer};
 
+/// Winsock AF_BTH (not always exported by the windows crate).
+const AF_BTH: i32 = 32;
 const BTHPROTO_RFCOMM: i32 = 3;
 const SOCKADDR_BTH_SIZE: i32 = 30;
 
@@ -109,9 +111,10 @@ impl Drop for BtRfcommClient {
 
 fn try_connect(bt_address: u64, service: Uuid) -> Result<SOCKET> {
     unsafe {
-        let sock = socket(AF_BTH.0 as i32, SOCK_STREAM, windows::Win32::Networking::WinSock::IPPROTO(BTHPROTO_RFCOMM));
+        let sock = socket(AF_BTH, SOCK_STREAM, BTHPROTO_RFCOMM)
+            .map_err(|e| anyhow!("socket(AF_BTH) failed: {e}"))?;
         if sock == INVALID_SOCKET {
-            return Err(anyhow!("socket(AF_BTH) failed"));
+            return Err(anyhow!("socket(AF_BTH) returned INVALID_SOCKET"));
         }
 
         let timeout_ms: u32 = 2500;
@@ -126,13 +129,17 @@ fn try_connect(bt_address: u64, service: Uuid) -> Result<SOCKET> {
         );
 
         let sa = SockAddrBth {
-            address_family: AF_BTH.0 as u16,
+            address_family: AF_BTH as u16,
             bt_addr: bt_address,
             service_class_id: GUID::from_u128(service.as_u128()),
             port: 0,
         };
 
-        let rc = connect(sock, (&sa as *const SockAddrBth).cast::<SOCKADDR>(), SOCKADDR_BTH_SIZE);
+        let rc = connect(
+            sock,
+            (&sa as *const SockAddrBth).cast::<SOCKADDR>(),
+            SOCKADDR_BTH_SIZE,
+        );
         if rc != 0 {
             let _ = closesocket(sock);
             return Err(anyhow!("connect RFCOMM uuid {service} failed"));
