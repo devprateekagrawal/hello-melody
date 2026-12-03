@@ -1,611 +1,3288 @@
-<!DOCTYPE html>
-<html lang="en" data-theme="crimson" data-density="comfort" data-color-mode="dark" data-ui-mode="full" data-cursor="oneminus">
+<!doctype html>
+<!--
+  Hello Melody — Calm design (index.html)
+
+  Concept
+    A quiet desk instrument. The first viewport is just the wordmark, one support
+    line, a live connection line and three battery rings (Left / Right / Case) floating
+    on a cool morning-mist field. A single sound line runs under the hero and gets
+    calmer as noise control gets deeper, so ANC state is felt, not read.
+    A thin app bar on top carries the device badge, connection pill and actions.
+    Below the fold, one job per numbered section:
+      01 Scenes · 02 Power & wear · 03 Noise control · 04 EQ studio
+      05 Touch controls · 06 Features & devices · 07 Ear Splitter
+    plus a collapsible developer dock at the bottom and a Customize drawer
+    (light / calm dark slate-sea mode, accents, density, sections, target buds).
+
+  Default device: Nord Buds 4 Pro (066814), 10-band EQ. Switching the target to
+  Nord Buds 3 Pro (064414) in the drawer swaps to the 6-band EQ.
+
+  Live / demo
+    bridge.js (window.HMBridge) decides the mode at load.
+    live : served by the Hello Melody Rust bridge (RFCOMM + localhost HTTP/WebSocket).
+           State arrives over /ws and is mapped into this page in applyLive(); every
+           control POSTs to /api/*. Endpoints the bridge doesn't have yet answer
+           {missing:true}: the page says so and reverts the control. No fake data,
+           timers or packets run in this mode; unknown values show as "--".
+    demo : no bridge (file://, static host, ?demo, or bridge down at load). The page
+           runs its built-in mock data, drift, reconnect blip and fake packet log,
+           marked with a "Demo data" tag next to the connection pill.
+  No protocol logic and no earbud firmware/OTA UI here; 03xx raw frames are refused.
+
+  Fonts
+    Fraunces (display, variable opsz/SOFT, italic)      — wordmark + headlines
+    Bricolage Grotesque (UI text)                        — body, controls
+    DM Mono (telemetry)                                  — numbers, status, log
+
+  Accent hexes (light)
+    --ink        #14232A   deep slate text
+    --sea        #13645A   primary accent (sea-glass green)
+    --sea-2      #1E8576   accent hover / gradient
+    --sea-soft   #CFE6DE   accent wash
+    --sky        #DCE8F0   cool mist
+    --amber      #C9820A   charging / attention only
+    --bg         #EEF3F1   base field
+  Dark mode (calm dark slate-sea)
+    --bg #0E1A1C · --ink #E4EDEA · --sea #4FB3A2 · --sea-soft #17332E · --amber #E0A33A
+  Accent swatches (light / dark)
+    Sea glass #13645A / #4FB3A2 · Harbor #25587E / #6FA8D6 · Moss #4C6A2A / #9BC06A
+    Heather #5E4A7E / #B19BD6 · Clay #94502F / #E09A72
+
+  Credit: started by XYRDO / OneMinus + Buds (https://github.com/XYRDO/oneminus-buds).
+-->
+<html lang="en" data-theme="light" data-density="comfortable">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Hello Melody — Rust OPOv1 Control Studio</title>
-  <link rel="stylesheet" href="/styles.css?v=1.2.2" />
-  <script type="importmap">
-    {
-      "imports": {
-        "three": "/vendor/three/three.module.js",
-        "three/addons/": "/vendor/three/addons/"
-      }
-    }
-  </script>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hello Melody — Calm</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400..700&family=DM+Mono:wght@400;500&family=Fraunces:ital,opsz,wght,SOFT@0,9..144,300..700,0..100;1,9..144,300..700,0..100&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --ink: #14232A;
+    --ink-2: #3E5059;
+    --ink-3: #6E8088;
+    --ink-rgb: 20 35 42;
+    --line: rgb(var(--ink-rgb) / .12);
+    --sea: #13645A;
+    --sea-2: #1E8576;
+    --sea-rgb: 19 100 90;
+    --sea-soft: #CFE6DE;
+    --on-sea: #FFFFFF;
+    --sky: #DCE8F0;
+    --mist3: #E6EEE4;
+    --amber: #C9820A;
+    --warn: #B4532F;
+    --bg: #EEF3F1;
+    --panel: rgba(255, 255, 255, .62);
+    --panel-edge: rgba(255, 255, 255, .8);
+    --panel-hi: rgba(255, 255, 255, .9);
+    --panel-solid: #F8FBFA;
+    --field: rgba(255, 255, 255, .7);
+    --bar-1: rgba(238, 243, 241, .88);
+    --bar-2: rgba(238, 243, 241, .6);
+    --shadow: rgba(20, 55, 60, .35);
+    --grain-op: .35;
+    --grain-blend: multiply;
+    --radius: 18px;
+    --display: "Fraunces", Georgia, serif;
+    --ui: "Bricolage Grotesque", "Segoe UI Variable", sans-serif;
+    --mono: "DM Mono", Consolas, monospace;
+    --ease: cubic-bezier(.22, .8, .24, 1);
+    --sec-pad: clamp(72px, 12vh, 128px);
+    --pad: clamp(18px, 2.6vw, 32px);
+    --gap: 20px;
+    --row: 14px;
+    --top-h: 56px;
+    color-scheme: light;
+  }
+  :root[data-theme="dark"] {
+    --ink: #E4EDEA;
+    --ink-2: #A9BDB8;
+    --ink-3: #7D928E;
+    --ink-rgb: 228 237 234;
+    --sea: #4FB3A2;
+    --sea-2: #6CC7B6;
+    --sea-rgb: 79 179 162;
+    --sea-soft: #17332E;
+    --on-sea: #06201C;
+    --sky: #15272D;
+    --mist3: #13221F;
+    --amber: #E0A33A;
+    --warn: #E07B57;
+    --bg: #0E1A1C;
+    --panel: rgba(24, 40, 43, .62);
+    --panel-edge: rgba(255, 255, 255, .06);
+    --panel-hi: rgba(255, 255, 255, .04);
+    --panel-solid: #122124;
+    --field: rgba(255, 255, 255, .05);
+    --bar-1: rgba(14, 26, 28, .9);
+    --bar-2: rgba(14, 26, 28, .65);
+    --shadow: rgba(0, 0, 0, .55);
+    --grain-op: .22;
+    --grain-blend: soft-light;
+    color-scheme: dark;
+  }
+  :root[data-density="compact"] {
+    --sec-pad: clamp(40px, 6vh, 64px);
+    --pad: clamp(14px, 1.8vw, 20px);
+    --gap: 12px;
+    --row: 8px;
+  }
+
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html { scroll-behavior: smooth; overflow-x: clip; }
+  body {
+    margin: 0;
+    color: var(--ink);
+    font-family: var(--ui);
+    font-size: 16px;
+    line-height: 1.5;
+    background:
+      radial-gradient(1200px 700px at 85% -10%, var(--sky) 0%, transparent 60%),
+      radial-gradient(900px 600px at -10% 30%, var(--sea-soft) 0%, transparent 55%),
+      radial-gradient(800px 500px at 60% 120%, var(--mist3) 0%, transparent 60%),
+      var(--bg);
+    background-attachment: fixed;
+    -webkit-font-smoothing: antialiased;
+    overflow-x: clip;
+    transition: background-color .4s, color .4s;
+  }
+  body.cursor, body.cursor * { cursor: var(--cur, auto) !important; }
+  body.cursor input[type=text], body.cursor input:not([type]) { cursor: text !important; }
+  /* paper grain */
+  body::before {
+    content: "";
+    position: fixed; inset: 0;
+    pointer-events: none;
+    z-index: 0;
+    opacity: var(--grain-op);
+    mix-blend-mode: var(--grain-blend);
+    background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='180' height='180'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 .08  0 0 0 0 .14  0 0 0 0 .16  0 0 0 .09 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
+  }
+  main, header, footer { position: relative; z-index: 1; }
+
+  a { color: inherit; }
+  button, select, input { font: inherit; color: inherit; }
+  button:disabled { cursor: not-allowed; opacity: .45; }
+  :focus-visible { outline: 2px solid var(--sea); outline-offset: 3px; border-radius: 8px; }
+  .mono { font-family: var(--mono); }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  kbd {
+    font-family: var(--mono); font-size: 11px; padding: 1px 6px; border-radius: 6px;
+    border: 1px solid var(--line); background: var(--field); color: var(--ink-2);
+  }
+
+  .wrap { width: min(1180px, 100% - 48px); margin-inline: auto; }
+
+  /* ---------- top bar (thin) ---------- */
+  .topbar {
+    position: sticky; top: 0; z-index: 10;
+    backdrop-filter: blur(10px) saturate(1.2);
+    background: linear-gradient(to bottom, var(--bar-1), var(--bar-2));
+    border-bottom: 1px solid transparent;
+    transition: border-color .3s;
+  }
+  .topbar.scrolled { border-bottom-color: var(--line); }
+  .bar { display: flex; align-items: center; gap: 14px; min-height: 56px; }
+  .variant {
+    font-family: var(--mono); font-size: 12.5px; letter-spacing: .04em;
+    color: var(--ink-2); white-space: nowrap; flex: none;
+  }
+  .variant b { color: var(--sea); font-weight: 500; }
+  .devchip { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .badge {
+    font-family: var(--mono); font-size: 12px; color: var(--ink-2); white-space: nowrap;
+    border: 1px solid var(--line); border-radius: 999px; padding: 3px 10px; background: var(--field);
+  }
+  .pill {
+    display: inline-flex; align-items: center; gap: 7px; white-space: nowrap;
+    font-family: var(--mono); font-size: 12px; padding: 3px 10px 3px 8px; border-radius: 999px;
+    background: rgb(var(--sea-rgb) / .12); color: var(--sea);
+  }
+  .pill i { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+  .pill[data-state="reconnecting"] { background: rgb(201 130 10 / .14); color: var(--amber); }
+  .pill[data-state="reconnecting"] i { animation: breathe 1s ease-in-out infinite; }
+  .pill[data-state="disconnected"] { background: rgb(var(--ink-rgb) / .08); color: var(--ink-3); }
+  .demo-tag {
+    font-family: var(--mono); font-size: 11px; letter-spacing: .03em; white-space: nowrap;
+    color: var(--ink-3); border: 1px dashed var(--line); border-radius: 999px; padding: 2px 9px;
+  }
+  .live-empty { font-size: 13px; color: var(--ink-3); padding: 10px 2px; }
+  .log .cmd { font-family: var(--mono); color: var(--ink-2); margin-right: 6px; }
+  .actions {
+    margin-left: auto; display: flex; gap: 4px; min-width: 0;
+    overflow-x: auto; scrollbar-width: none;
+  }
+  .actions::-webkit-scrollbar { display: none; }
+  .hb {
+    flex: none; border: 0; background: none; cursor: pointer; white-space: nowrap;
+    font-size: 13.5px; color: var(--ink-2); padding: 6px 11px; border-radius: 999px;
+    display: inline-flex; align-items: center; gap: 6px;
+    transition: background .2s, color .2s;
+  }
+  .hb:hover { background: rgb(var(--sea-rgb) / .08); color: var(--sea); }
+  .hb[aria-pressed="true"] { background: var(--sea-soft); color: var(--sea); }
+  .hb.primary { background: var(--sea); color: var(--on-sea); }
+  .hb.primary:hover { background: var(--sea-2); color: var(--on-sea); }
+  .hb kbd { padding: 0 5px; font-size: 10.5px; }
+
+  /* ---------- banners ---------- */
+  .banners { display: flex; flex-direction: column; gap: 8px; padding-top: 10px; }
+  .banners:empty, .banners.none { display: none; }
+  .banner {
+    display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px;
+    padding: 8px 8px 8px 14px; border-radius: 14px; font-size: 14px;
+    background: var(--panel); border: 1px solid var(--panel-edge); backdrop-filter: blur(8px);
+    box-shadow: 0 10px 30px -24px var(--shadow);
+  }
+  .banner p { margin: 0; flex: 1 1 240px; min-width: 0; color: var(--ink-2); }
+  .banner p b { color: var(--ink); font-weight: 600; }
+  .banner .bdot { width: 8px; height: 8px; border-radius: 50%; background: var(--amber); flex: none; }
+  .banner.update .bdot { background: var(--sea-2); }
+  .banner .bact { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+  .banner .notes { flex-basis: 100%; margin: 2px 0 4px 22px; padding: 0; font-size: 13.5px; color: var(--ink-2); }
+  .banner .notes li { margin: 2px 0; }
+  .x {
+    border: 0; background: none; cursor: pointer; width: 30px; height: 30px; border-radius: 50%;
+    display: grid; place-items: center; color: var(--ink-3); flex: none;
+  }
+  .x:hover { background: rgb(var(--ink-rgb) / .07); color: var(--ink); }
+  .x svg { width: 14px; height: 14px; stroke: currentColor; stroke-width: 1.8; fill: none; stroke-linecap: round; }
+
+  /* ---------- hero ---------- */
+  .hero {
+    min-height: calc(100svh - var(--top-h));
+    display: grid;
+    grid-template-rows: 1fr auto;
+    padding-top: clamp(24px, 6vh, 72px);
+  }
+  .hero-grid {
+    display: grid;
+    grid-template-columns: 1.25fr 1fr;
+    align-items: center;
+    gap: 40px;
+  }
+  .eyebrow {
+    font-family: var(--mono); font-size: 13px; color: var(--ink-3);
+    letter-spacing: .08em; text-transform: uppercase; margin: 0 0 18px;
+  }
+  h1.brand {
+    font-family: var(--display);
+    font-variation-settings: "opsz" 144, "SOFT" 60;
+    font-weight: 380;
+    font-size: clamp(64px, 10.5vw, 164px);
+    line-height: .88;
+    letter-spacing: -.035em;
+    margin: 0;
+  }
+  h1.brand .m {
+    display: block;
+    font-style: italic;
+    font-weight: 330;
+    color: var(--sea);
+    padding-left: .42em;
+  }
+  .support {
+    font-size: clamp(18px, 1.6vw, 21px);
+    color: var(--ink-2);
+    max-width: 30ch;
+    margin: 28px 0 26px;
+  }
+  .status {
+    display: inline-flex; align-items: center; gap: 12px;
+    font-family: var(--mono); font-size: 13.5px; color: var(--ink-2);
+  }
+  .pulse {
+    position: relative; width: 10px; height: 10px; border-radius: 50%;
+    background: var(--sea-2); flex: none;
+  }
+  .pulse::after {
+    content: ""; position: absolute; inset: -6px; border-radius: 50%;
+    border: 2px solid var(--sea-2);
+    animation: ping 2.4s var(--ease) infinite;
+  }
+  .status[data-state="reconnecting"] .pulse { background: var(--amber); }
+  .status[data-state="reconnecting"] .pulse::after { border-color: var(--amber); animation-duration: 1s; }
+  .status[data-state="disconnected"] .pulse { background: var(--ink-3); }
+  .status[data-state="disconnected"] .pulse::after { display: none; }
+  @keyframes ping {
+    0% { transform: scale(.4); opacity: .9; }
+    80%, 100% { transform: scale(1.6); opacity: 0; }
+  }
+  .status .sep { opacity: .4; }
+
+  /* battery rings — no cards, just objects in the field */
+  .rings {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: clamp(8px, 2vw, 28px);
+    justify-items: center;
+    transition: opacity .5s;
+  }
+  .rings.stale { opacity: .45; }
+  .ring { text-align: center; }
+  .ring:nth-child(2) { transform: translateY(-34px); }
+  .ring svg { width: clamp(104px, 11vw, 150px); height: auto; overflow: visible; }
+  .ring .track { stroke: rgb(var(--ink-rgb) / .09); }
+  .ring .bar {
+    stroke: var(--sea);
+    stroke-linecap: round;
+    transition: stroke-dashoffset 1.2s var(--ease), stroke .4s;
+    transform: rotate(-90deg); transform-origin: 50% 50%;
+  }
+  .ring.charging .bar { stroke: var(--amber); }
+  .ring.low .bar { stroke: var(--warn); }
+  .ring .pct {
+    font-family: var(--display); font-variation-settings: "opsz" 72;
+    font-size: 30px; font-weight: 420; fill: var(--ink);
+  }
+  .ring .pct-sign { font-size: 15px; fill: var(--ink-3); }
+  .ring .bolt { fill: var(--amber); opacity: 0; transition: opacity .3s; }
+  .ring.charging .bolt { opacity: 1; animation: breathe 2s ease-in-out infinite; }
+  @keyframes breathe { 50% { opacity: .45; } }
+  .ring h3 {
+    margin: 10px 0 2px; font-size: 15px; font-weight: 600; letter-spacing: .01em;
+  }
+  .ring .wear {
+    font-family: var(--mono); font-size: 12px; color: var(--ink-3);
+    display: inline-flex; align-items: center; gap: 6px;
+  }
+  .ring .wear i {
+    width: 6px; height: 6px; border-radius: 50%; background: var(--ink-3); display: inline-block;
+    transition: background .3s;
+  }
+  .ring .wear.on i { background: var(--sea-2); }
+
+  /* the calm line */
+  .calm {
+    margin-top: clamp(20px, 5vh, 56px);
+    display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 20px;
+    padding-bottom: 28px;
+  }
+  .calm svg { width: 100%; height: 64px; display: block; }
+  .calm path { fill: none; stroke: var(--sea); stroke-width: 1.6; stroke-linecap: round; opacity: .75; }
+  .calm path.ghost { stroke: var(--ink-3); opacity: .22; stroke-width: 1; }
+  .calm-label { font-family: var(--mono); font-size: 12.5px; color: var(--ink-3); white-space: nowrap; }
+  .calm-label strong { color: var(--ink); font-weight: 500; }
+  .scroll-cue {
+    font-family: var(--mono); font-size: 12.5px; color: var(--ink-3); text-decoration: none;
+    display: inline-flex; gap: 8px; align-items: center;
+  }
+  .scroll-cue span { display: inline-block; animation: nudge 2.2s ease-in-out infinite; }
+  @keyframes nudge { 50% { transform: translateY(4px); } }
+
+  /* ---------- sections ---------- */
+  section.block {
+    padding: var(--sec-pad) 0 0;
+    scroll-margin-top: var(--bar-h, 56px);
+  }
+  .block-head { display: grid; grid-template-columns: 1fr 1.4fr; gap: 40px; align-items: end; margin-bottom: 28px; }
+  .block-head h2 {
+    font-family: var(--display); font-variation-settings: "opsz" 96, "SOFT" 40;
+    font-weight: 400; font-size: clamp(36px, 4.4vw, 58px); line-height: 1; letter-spacing: -.02em;
+    margin: 0;
+  }
+  [data-density="compact"] .block-head { margin-bottom: 16px; }
+  [data-density="compact"] .block-head h2 { font-size: clamp(30px, 3.4vw, 44px); }
+  .block-head h2 em { color: var(--sea); font-weight: 350; }
+  .block-head p { margin: 0; color: var(--ink-2); font-size: 18px; max-width: 46ch; justify-self: end; }
+  .num { font-family: var(--mono); font-size: 13px; color: var(--ink-3); display: block; margin-bottom: 14px; letter-spacing: .06em; }
+
+  .panel {
+    background: var(--panel);
+    border: 1px solid var(--panel-edge);
+    box-shadow: 0 1px 0 var(--panel-hi) inset, 0 20px 50px -30px var(--shadow);
+    border-radius: var(--radius);
+    padding: var(--pad);
+    backdrop-filter: blur(8px);
+    min-width: 0;
+  }
+  .panel + .panel, .stack > * + * { margin-top: var(--gap); }
+  .lbl { font-family: var(--mono); font-size: 11.5px; color: var(--ink-3); text-transform: uppercase; letter-spacing: .08em; }
+  .sub-row { margin-top: 22px; padding-top: 20px; border-top: 1px solid var(--line); }
+  [data-density="compact"] .sub-row { margin-top: 14px; padding-top: 12px; }
+
+  /* segmented switch with a sliding thumb */
+  .seg {
+    position: relative;
+    display: grid; grid-template-columns: repeat(var(--n, 3), 1fr);
+    background: rgb(var(--ink-rgb) / .05);
+    border-radius: 22px; padding: 5px; gap: 2px;
+  }
+  .seg button {
+    position: relative; z-index: 1;
+    border: 0; background: none; cursor: pointer;
+    padding: 12px 8px; border-radius: 999px; line-height: 1.2;
+    font-size: 15px; font-weight: 500; color: var(--ink-2);
+    transition: color .35s var(--ease);
+  }
+  .seg button[aria-checked="true"] { color: var(--on-sea); }
+  .seg button:disabled { opacity: .5; }
+  .seg .thumb {
+    position: absolute; z-index: 0; top: 0; left: 0; width: 0; height: 0;
+    background: linear-gradient(160deg, var(--sea-2), var(--sea));
+    border-radius: 999px;
+    box-shadow: 0 8px 18px -8px rgb(var(--sea-rgb) / .7);
+    transition: transform .55s var(--ease), width .55s var(--ease), height .55s var(--ease);
+  }
+  .seg.sm button { padding: 9px 6px; font-size: 14px; }
+  .anc-detail {
+    display: grid; grid-template-columns: 1fr auto; gap: 24px; align-items: center;
+    margin-top: 22px;
+  }
+  .anc-detail p { margin: 0; color: var(--ink-2); min-height: 3em; }
+  .anc-detail p strong { color: var(--ink); font-weight: 600; }
+  .depth { display: flex; gap: 4px; align-items: flex-end; height: 34px; }
+  .depth i {
+    width: 7px; border-radius: 4px; background: var(--sea);
+    transition: height .5s var(--ease), opacity .5s;
+  }
+  .depth-row { display: grid; grid-template-columns: 180px 1fr; gap: 16px; align-items: center; transition: opacity .4s; }
+  .depth-row.off { opacity: .45; }
+  .depth-row .hint { grid-column: 2; font-size: 13px; color: var(--ink-3); margin: -6px 0 0 6px; }
+  .anc-extra { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; }
+  .chk-group { display: flex; flex-wrap: wrap; gap: 8px; }
+  .chk {
+    position: relative; display: inline-flex; align-items: center; gap: 8px; cursor: pointer; user-select: none;
+    border: 1px solid var(--line); background: var(--field);
+    border-radius: 999px; padding: 7px 14px 7px 10px; font-size: 14px;
+    transition: background .2s, border-color .2s, color .2s;
+  }
+  .chk input { position: absolute; opacity: 0; pointer-events: none; }
+  .chk .box {
+    width: 16px; height: 16px; border-radius: 5px; border: 1.6px solid var(--ink-3);
+    display: grid; place-items: center; transition: background .2s, border-color .2s;
+  }
+  .chk .box svg { width: 10px; height: 10px; stroke: var(--on-sea); stroke-width: 2.4; fill: none; opacity: 0; }
+  .chk:has(input:checked) { background: var(--sea-soft); border-color: rgb(var(--sea-rgb) / .35); color: var(--sea); }
+  .chk input:checked + .box { background: var(--sea); border-color: var(--sea); }
+  .chk input:checked + .box svg { opacity: 1; }
+  .chk input:focus-visible + .box { outline: 2px solid var(--sea); outline-offset: 2px; }
+
+  /* chips + toggles */
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+  .chip {
+    border: 1px solid var(--line); background: var(--field);
+    border-radius: 999px; padding: 7px 14px; cursor: pointer; font-size: 14px;
+    transition: background .2s, border-color .2s, color .2s;
+  }
+  .chip[aria-pressed="true"] { background: var(--sea-soft); border-color: rgb(var(--sea-rgb) / .35); color: var(--sea); }
+  .chip:hover { border-color: rgb(var(--sea-rgb) / .4); }
+  a.chip { color: inherit; text-decoration: none; display: inline-block; }
+  .designsw { font-size: 12px; color: var(--sea); text-decoration: none; border-bottom: 1px solid rgb(var(--sea-rgb) / .35); margin-left: 8px; white-space: nowrap; }
+  .designsw:hover { border-bottom-color: var(--sea); }
+  .toggle { display: inline-flex; align-items: center; gap: 12px; cursor: pointer; font-size: 15px; user-select: none; position: relative; }
+  .toggle input { position: absolute; opacity: 0; pointer-events: none; }
+  .toggle .sw {
+    width: 42px; height: 24px; border-radius: 999px; background: rgb(var(--ink-rgb) / .16);
+    position: relative; transition: background .3s; flex: none;
+  }
+  .toggle .sw::after {
+    content: ""; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%;
+    background: #fff; box-shadow: 0 2px 6px rgba(0, 0, 0, .18);
+    transition: transform .35s var(--ease);
+  }
+  .toggle input:checked + .sw { background: var(--sea); }
+  .toggle input:checked + .sw::after { transform: translateX(18px); }
+  .toggle input:focus-visible + .sw { outline: 2px solid var(--sea); outline-offset: 3px; }
+  .muted { color: var(--ink-3); font-size: 14px; }
+
+  .btn {
+    border: 1px solid var(--line); background: var(--field); cursor: pointer;
+    padding: 9px 16px; border-radius: 999px; font-size: 14px; font-weight: 500;
+    transition: background .2s, border-color .2s, transform .15s;
+  }
+  .btn:hover:not(:disabled) { border-color: rgb(var(--sea-rgb) / .45); }
+  .btn:active:not(:disabled) { transform: scale(.97); }
+  .btn.primary { background: var(--sea); color: var(--on-sea); border-color: var(--sea); }
+  .btn.primary:hover:not(:disabled) { background: var(--sea-2); }
+  .btn.sm { padding: 6px 12px; font-size: 13px; }
+  .btn.danger { color: var(--warn); }
+  .btn.ghost { background: none; }
+  input.txt {
+    border: 1px solid var(--line); border-radius: 12px; background: var(--field);
+    padding: 9px 12px; font-size: 15px; min-width: 0; width: 100%;
+  }
+  input.txt:focus { outline: none; border-color: var(--sea); box-shadow: 0 0 0 3px rgb(var(--sea-rgb) / .15); }
+  input.txt.mono { font-family: var(--mono); font-size: 14px; }
+
+  /* ---------- 01 scenes ---------- */
+  .scenes { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
+  .scene {
+    position: relative; display: flex; flex-direction: column; gap: 8px;
+    padding: 16px 16px 14px; border-radius: 16px;
+    border: 1px solid var(--line); background: var(--field);
+    transition: border-color .25s, background .25s, transform .25s var(--ease);
+  }
+  .scene:hover { border-color: rgb(var(--sea-rgb) / .35); }
+  .scene.on { background: var(--sea-soft); border-color: rgb(var(--sea-rgb) / .4); }
+  .scene h3 { margin: 0; font-family: var(--display); font-weight: 450; font-size: 21px; line-height: 1.15; }
+  .scene .sum { font-family: var(--mono); font-size: 12px; color: var(--ink-3); line-height: 1.6; flex: 1; }
+  .scene .row { display: flex; gap: 6px; align-items: center; }
+  .scene .tagc { font-family: var(--mono); font-size: 10.5px; color: var(--sea); text-transform: uppercase; letter-spacing: .08em; }
+  .scene-save { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 16px; }
+  .scene-save form { display: flex; gap: 8px; flex: 1 1 320px; min-width: 0; }
+  .scene-save form input { flex: 1; }
+
+  /* ---------- 02 power & wear ---------- */
+  .tele { display: grid; gap: 0; }
+  .trow {
+    display: grid; grid-template-columns: 170px 110px 1fr; grid-template-areas: "name pct bar" "name pct flags";
+    column-gap: 20px; row-gap: 8px; align-items: center; padding: var(--row) 0; border-bottom: 1px solid var(--line);
+  }
+  .trow:last-child { border-bottom: 0; }
+  .tname { grid-area: name; }
+  .tname b { display: block; font-weight: 600; }
+  .tname .tsub { font-size: 12.5px; color: var(--ink-3); }
+  .tpct { grid-area: pct; font-family: var(--display); font-variation-settings: "opsz" 72; }
+  .tpct .big { font-size: 40px; font-weight: 400; line-height: 1; }
+  .tpct .pc { font-size: 16px; color: var(--ink-3); margin-left: 2px; }
+  .tbar { grid-area: bar; height: 6px; border-radius: 6px; background: rgb(var(--ink-rgb) / .09); overflow: hidden; }
+  .tbar i { display: block; height: 100%; background: var(--sea); border-radius: 6px; transition: width 1.2s var(--ease), background .4s; }
+  .tbar i.ch { background: var(--amber); }
+  .tflags { grid-area: flags; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .flag { font-family: var(--mono); font-size: 11.5px; padding: 3px 9px; border-radius: 999px; background: rgb(var(--ink-rgb) / .06); color: var(--ink-3); }
+  .flag.on { background: rgb(201 130 10 / .14); color: var(--amber); }
+  .wtrack { display: inline-flex; border: 1px solid var(--line); border-radius: 999px; overflow: hidden; }
+  .wtrack span { font-family: var(--mono); font-size: 11.5px; padding: 3px 10px; color: var(--ink-3); transition: background .3s, color .3s; }
+  .wtrack span + span { border-left: 1px solid var(--line); }
+  .wtrack span.cur { background: var(--sea-soft); color: var(--sea); }
+  .tele-foot { display: grid; gap: 6px; margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--line); }
+  .tele-foot p { margin: 0; }
+  .tele-foot .hw { font-family: var(--mono); font-size: 13px; color: var(--ink-2); }
+
+  /* ---------- 04 EQ ---------- */
+  .eq-layout { display: grid; grid-template-columns: 220px 1fr; gap: 28px; }
+  .preset-list { display: flex; flex-direction: column; gap: 4px; }
+  .preset-list .grp { font-family: var(--mono); font-size: 11.5px; color: var(--ink-3); text-transform: uppercase; letter-spacing: .08em; margin: 10px 0 4px; display: flex; justify-content: space-between; }
+  .preset-list .grp:first-child { margin-top: 0; }
+  .preset-list .grp .count { color: var(--sea); }
+  .preset {
+    text-align: left; border: 0; background: none; cursor: pointer;
+    padding: 10px 14px; border-radius: 12px; font-size: 15px;
+    display: flex; justify-content: space-between; align-items: center; gap: 8px;
+    transition: background .2s, color .2s;
+  }
+  .preset:hover:not(:disabled) { background: rgb(var(--sea-rgb) / .06); }
+  .preset[aria-pressed="true"] { background: var(--sea-soft); color: var(--sea); font-weight: 600; }
+  .preset small { font-family: var(--mono); font-size: 11px; color: var(--ink-3); font-weight: 400; }
+  .preset.new { color: var(--sea); font-size: 14px; border: 1px dashed rgb(var(--sea-rgb) / .35); margin-top: 4px; }
+  .eq-stage { position: relative; min-width: 0; }
+  .eq-svg { width: 100%; height: auto; display: block; touch-action: none; }
+  .eq-svg .grid line { stroke: var(--line); }
+  .eq-svg .grid .zero { stroke: rgb(var(--ink-rgb) / .22); stroke-dasharray: 3 5; }
+  .eq-svg .axis text { font-family: var(--mono); font-size: 11px; fill: var(--ink-3); }
+  .eq-svg .curve { fill: none; stroke: var(--sea); stroke-width: 2.6; stroke-linecap: round; }
+  .eq-svg .area { fill: url(#eqFill); }
+  .eq-svg .handle { cursor: ns-resize; }
+  .eq-svg .handle circle.hit { fill: transparent; }
+  .eq-svg .handle circle.dot { fill: var(--panel-solid); stroke: var(--sea); stroke-width: 2.4; transition: r .2s; }
+  .eq-svg .handle:hover circle.dot, .eq-svg .handle.drag circle.dot, .eq-svg .handle:focus circle.dot { r: 8; }
+  .eq-svg .handle:focus { outline: none; }
+  .eq-svg .handle:focus-visible circle.dot { stroke-width: 3.4; }
+  .eq-svg .gain { font-family: var(--mono); font-size: 11px; fill: var(--sea); opacity: 0; transition: opacity .2s; }
+  .eq-svg .handle:hover .gain, .eq-svg .handle.drag .gain, .eq-svg .handle:focus .gain { opacity: 1; }
+  .eq-foot { display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; margin-top: 8px; }
+  .qc { display: flex; flex-direction: column; gap: 8px; margin-top: 16px; }
+  .slot-ed { display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto; gap: 8px; align-items: end; margin-top: 16px; }
+  .slot-ed .field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+  details.bands { margin-top: 16px; }
+  details.bands summary { cursor: pointer; font-size: 14px; color: var(--ink-2); list-style: none; display: inline-flex; gap: 8px; align-items: center; }
+  details.bands summary::-webkit-details-marker { display: none; }
+  details.bands summary::before { content: ""; width: 7px; height: 7px; border-right: 1.6px solid currentColor; border-bottom: 1.6px solid currentColor; transform: rotate(-45deg); transition: transform .25s; }
+  details.bands[open] summary::before { transform: rotate(45deg); }
+  .band-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 28px; margin-top: 10px; }
+  .band { display: grid; grid-template-columns: 54px 1fr 42px; align-items: center; gap: 10px; font-family: var(--mono); font-size: 12.5px; color: var(--ink-3); }
+  .band output { text-align: right; color: var(--sea); }
+  .bass {
+    display: grid; grid-template-columns: auto 1fr auto; gap: 20px; align-items: center;
+  }
+  .bass output { font-family: var(--mono); font-size: 14px; min-width: 4ch; text-align: right; color: var(--sea); }
+  .bass.off input[type=range], .bass.off output { opacity: .4; }
+  input[type=range] {
+    -webkit-appearance: none; appearance: none; width: 100%; background: transparent; height: 28px; cursor: pointer; margin: 0;
+  }
+  input[type=range]:disabled { cursor: not-allowed; }
+  input[type=range]::-webkit-slider-runnable-track {
+    height: 4px; border-radius: 4px;
+    background: linear-gradient(to right, var(--sea) var(--fill, 50%), rgb(var(--ink-rgb) / .14) var(--fill, 50%));
+  }
+  input[type=range]::-moz-range-track { height: 4px; border-radius: 4px; background: rgb(var(--ink-rgb) / .14); }
+  input[type=range]::-moz-range-progress { height: 4px; border-radius: 4px; background: var(--sea); }
+  input[type=range]::-webkit-slider-thumb {
+    -webkit-appearance: none; width: 20px; height: 20px; border-radius: 50%; margin-top: -8px;
+    background: var(--panel-solid); border: 2.4px solid var(--sea); box-shadow: 0 2px 8px rgb(var(--sea-rgb) / .25);
+  }
+  input[type=range]::-moz-range-thumb {
+    width: 16px; height: 16px; border-radius: 50%; background: var(--panel-solid); border: 2.4px solid var(--sea);
+  }
+
+  /* ---------- 05 gestures ---------- */
+  .gest { width: 100%; border-collapse: collapse; }
+  .gest th, .gest td { padding: var(--row) 10px; text-align: left; border-bottom: 1px solid var(--line); }
+  .gest tr:last-child td { border-bottom: 0; }
+  .gest th { font-family: var(--mono); font-size: 12px; color: var(--ink-3); font-weight: 400; text-transform: uppercase; letter-spacing: .08em; }
+  .gest td:first-child { font-weight: 600; width: 28%; }
+  .gest td .hint { display: block; font-weight: 400; font-size: 13px; color: var(--ink-3); }
+  .gest td .hint a { color: var(--sea); }
+  .gest .fixed { display: inline-flex; gap: 8px; align-items: center; padding: 10px 14px; border-radius: 12px; background: rgb(var(--ink-rgb) / .04); width: 100%; color: var(--ink-2); }
+  .gest .fixed small { font-family: var(--mono); font-size: 11px; color: var(--ink-3); margin-left: auto; }
+  select {
+    width: 100%; appearance: none; -webkit-appearance: none;
+    border: 1px solid var(--line); border-radius: 12px; background-color: var(--field);
+    padding: 10px 36px 10px 14px; font-size: 15px; cursor: pointer;
+    background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='12' height='8'><path d='M1 1l5 5 5-5' fill='none' stroke='%236E8088' stroke-width='1.6'/></svg>");
+    background-repeat: no-repeat; background-position: right 14px center;
+    transition: border-color .2s;
+  }
+  select:hover { border-color: rgb(var(--sea-rgb) / .4); }
+  select option { background: var(--panel-solid); color: var(--ink); }
+
+  /* ---------- 06 features + devices ---------- */
+  .feats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 36px; }
+  .feat { display: grid; grid-template-columns: auto 1fr; gap: 14px; align-items: start; padding: var(--row) 0; border-bottom: 1px solid var(--line); cursor: pointer; position: relative; }
+  .feat input { position: absolute; opacity: 0; pointer-events: none; }
+  .feat .sw { margin-top: 2px; }
+  .feat b { font-weight: 600; display: inline-flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .feat .d { display: block; font-size: 14px; color: var(--ink-3); }
+  .feat .note-line { display: block; font-size: 12.5px; color: var(--amber); margin-top: 2px; }
+  .nbadge { font-family: var(--mono); font-size: 10.5px; font-weight: 500; letter-spacing: .06em; padding: 2px 8px; border-radius: 999px; background: rgb(201 130 10 / .14); color: var(--amber); }
+  .conn-grid { display: grid; grid-template-columns: 1.4fr 1fr; gap: var(--gap); align-items: start; }
+  .conn-grid .panel + .panel { margin-top: 0; }
+  .dev-head { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; flex-wrap: wrap; margin-bottom: 4px; }
+  .dev-head h3 { margin: 0; font-family: var(--display); font-weight: 450; font-size: 24px; }
+  .host { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 8px 14px; padding: var(--row) 0; border-bottom: 1px solid var(--line); }
+  .host:last-child { border-bottom: 0; }
+  .host .ico { width: 38px; height: 38px; border-radius: 12px; display: grid; place-items: center; background: rgb(var(--sea-rgb) / .08); }
+  .host .ico svg { width: 20px; height: 20px; stroke: var(--sea); fill: none; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+  .host.standby .ico { background: rgb(var(--ink-rgb) / .05); }
+  .host.standby .ico svg { stroke: var(--ink-3); }
+  .host b { font-weight: 600; display: inline-flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .host .meta { display: block; font-family: var(--mono); font-size: 12px; color: var(--ink-3); }
+  .host .meta .playing { color: var(--sea); }
+  .tag { font-family: var(--mono); font-size: 11.5px; padding: 3px 9px; border-radius: 999px; background: rgb(var(--ink-rgb) / .06); color: var(--ink-3); white-space: nowrap; }
+  .tag.on { background: var(--sea-soft); color: var(--sea); }
+  .tag.self { background: none; border: 1px solid rgb(var(--sea-rgb) / .35); color: var(--sea); }
+  .host .acts { display: flex; gap: 6px; align-items: center; justify-content: flex-end; flex-wrap: wrap; }
+  .chooser {
+    grid-column: 1 / -1; margin: 4px 0 2px; padding: 12px 14px; border-radius: 14px;
+    background: rgb(var(--sea-rgb) / .07); border: 1px solid rgb(var(--sea-rgb) / .25);
+    animation: sheet-in .35s var(--ease);
+  }
+  @keyframes sheet-in { from { opacity: 0; transform: translateY(-6px); } }
+  .chooser p { margin: 0 0 10px; font-size: 14px; color: var(--ink-2); }
+  .chooser p b { color: var(--ink); }
+  .chooser .chips .chip:disabled { opacity: .5; }
+  .dev-note { margin: 10px 0 0; font-size: 13.5px; color: var(--ink-3); }
+  .find h3 { margin: 0 0 4px; font-family: var(--display); font-weight: 450; font-size: 24px; }
+  .find p { margin: 0 0 18px; }
+  .find-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .find-btn { position: relative; overflow: visible; padding: 18px 12px; border-radius: 14px; }
+  .find-btn.ringing { background: var(--sea); color: var(--on-sea); border-color: var(--sea); }
+  .find-btn.ringing::before, .find-btn.ringing::after {
+    content: ""; position: absolute; inset: 0; border-radius: 14px; border: 2px solid var(--sea);
+    animation: ripple 1.4s ease-out infinite;
+  }
+  .find-btn.ringing::after { animation-delay: .7s; }
+  @keyframes ripple { from { transform: scale(1); opacity: .7; } to { transform: scale(1.25, 1.6); opacity: 0; } }
+  .find .warn { margin-top: 14px; font-size: 13px; color: var(--ink-3); }
+
+  /* ---------- 07 ear splitter ---------- */
+  .split-top { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; }
+  .split-top .acts { display: flex; gap: 8px; flex-wrap: wrap; }
+  .lanes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-top: 18px; }
+  .lane { border-radius: 16px; padding: 12px; min-height: 120px; background: rgb(var(--ink-rgb) / .035); border: 1px dashed var(--line); }
+  .lane h4 { margin: 0 0 10px; font-family: var(--display); font-weight: 450; font-size: 18px; display: flex; justify-content: space-between; align-items: baseline; gap: 6px; }
+  .lane h4 span { font-family: var(--mono); font-size: 11px; color: var(--ink-3); font-weight: 400; }
+  .lane .apps { display: flex; flex-direction: column; gap: 6px; }
+  .lane .app {
+    font-size: 13px; padding: 6px 10px; border-radius: 10px; background: var(--panel-solid);
+    border: 1px solid var(--line); display: flex; align-items: center; gap: 8px; min-width: 0;
+    animation: sheet-in .35s var(--ease);
+  }
+  .lane .app span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .lane .app.idle { opacity: .55; }
+  .lane .app i { width: 6px; height: 6px; border-radius: 50%; background: var(--ink-3); flex: none; }
+  .lane .app.live i { background: var(--sea-2); }
+  .sessions { margin-top: 18px; }
+  .sess { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; gap: 8px 16px; align-items: center; padding: var(--row) 0; border-top: 1px solid var(--line); }
+  .sess .av { width: 36px; height: 36px; border-radius: 11px; display: grid; place-items: center; font-family: var(--display); font-size: 17px; background: rgb(var(--sea-rgb) / .1); color: var(--sea); }
+  .sess b { font-weight: 600; display: block; }
+  .sess .meta { font-family: var(--mono); font-size: 12px; color: var(--ink-3); display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; }
+  .sess .st.on { color: var(--sea); }
+  .lvl { display: inline-flex; gap: 2px; align-items: flex-end; height: 12px; }
+  .lvl i { width: 3px; height: 4px; background: var(--ink-3); border-radius: 2px; opacity: .5; }
+  .sess.live .lvl i { background: var(--sea-2); opacity: 1; animation: lvl 1s ease-in-out infinite; }
+  .sess.live .lvl i:nth-child(2) { animation-delay: .2s; }
+  .sess.live .lvl i:nth-child(3) { animation-delay: .45s; }
+  @keyframes lvl { 0%, 100% { height: 4px; } 50% { height: 12px; } }
+  .sess .vol { font-family: var(--mono); font-size: 12.5px; color: var(--ink-2); white-space: nowrap; }
+  .lrs { display: inline-grid; grid-template-columns: repeat(3, auto); background: rgb(var(--ink-rgb) / .05); border-radius: 999px; padding: 3px; }
+  .lrs button { border: 0; background: none; cursor: pointer; font-size: 13px; padding: 6px 12px; border-radius: 999px; color: var(--ink-2); transition: background .25s, color .25s; }
+  .lrs button[aria-pressed="true"] { background: var(--sea); color: var(--on-sea); }
+
+  /* ---------- footer ---------- */
+  footer {
+    margin-top: clamp(80px, 14vh, 140px);
+    border-top: 1px solid var(--line);
+    padding: 26px 0 84px;
+  }
+  footer .wrap { display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; font-size: 13.5px; color: var(--ink-3); }
+  footer .mono { font-size: 12px; }
+  footer a { color: var(--sea); text-underline-offset: 3px; }
+
+  /* ---------- dev dock ---------- */
+  .dock-handle {
+    position: fixed; left: 16px; bottom: 16px; z-index: 30;
+    display: inline-flex; align-items: center; gap: 8px; cursor: pointer;
+    border: 1px solid var(--line); background: var(--panel-solid); color: var(--ink-2);
+    border-radius: 999px; padding: 8px 14px 8px 12px; font-size: 13px;
+    box-shadow: 0 12px 30px -18px var(--shadow);
+  }
+  .dock-handle:hover { color: var(--sea); border-color: rgb(var(--sea-rgb) / .4); }
+  .dock-handle .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--sea-2); }
+  .dock-handle .mono { font-size: 11.5px; color: var(--ink-3); }
+  .dock-body {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 31;
+    max-height: min(72vh, 620px); overflow-y: auto;
+    background: var(--panel-solid); border-top: 1px solid var(--line);
+    box-shadow: 0 -30px 60px -40px var(--shadow);
+    transform: translateY(100%); visibility: hidden;
+    transition: transform .5s var(--ease), visibility 0s .5s;
+  }
+  .dock.open .dock-body { transform: none; visibility: visible; transition: transform .5s var(--ease), visibility 0s; }
+  .dock-in { padding: 18px 0 22px; display: grid; gap: 14px; }
+  .dock-top { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .dock-top h3 { margin: 0; font-family: var(--display); font-weight: 450; font-size: 22px; flex: 1 1 auto; }
+  .dock-top .toggle { font-size: 14px; }
+  .meta-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+  .meta-grid div { border: 1px solid var(--line); border-radius: 12px; padding: 8px 12px; min-width: 0; }
+  .meta-grid b { display: block; font-family: var(--mono); font-weight: 500; font-size: 13.5px; overflow-wrap: anywhere; }
+  .qq { display: flex; flex-wrap: wrap; gap: 6px; }
+  .qq .btn { font-family: var(--mono); font-size: 12px; padding: 6px 11px; }
+  .raw { display: grid; grid-template-columns: 110px minmax(0, 1fr) auto; gap: 8px; }
+  .raw-msg { margin: 0; font-family: var(--mono); font-size: 12.5px; color: var(--ink-3); min-height: 1.4em; }
+  .raw-msg.err { color: var(--warn); }
+  .log {
+    margin: 0; height: 220px; overflow-y: auto; border-radius: 12px; padding: 10px 12px;
+    background: rgb(var(--ink-rgb) / .05); border: 1px solid var(--line);
+    font-family: var(--mono); font-size: 12px; line-height: 1.7;
+  }
+  .log .ln { display: grid; grid-template-columns: 92px 34px minmax(0, 1fr); gap: 8px; }
+  .log .ts { color: var(--ink-3); }
+  .log .dir { font-weight: 500; }
+  .log .TX .dir { color: var(--sea); }
+  .log .RX .dir { color: var(--amber); }
+  .log .ERR .dir, .log .ERR .hex { color: var(--warn); }
+  .log .hex { overflow-wrap: anywhere; }
+  .log .nt { color: var(--ink-3); }
+
+  /* ---------- drawer ---------- */
+  .scrim {
+    position: fixed; inset: 0; z-index: 40; background: rgb(var(--ink-rgb) / .16);
+    opacity: 0; pointer-events: none; transition: opacity .35s;
+  }
+  :root[data-theme="dark"] .scrim { background: rgba(0, 0, 0, .45); }
+  .scrim.on { opacity: 1; pointer-events: auto; }
+  .drawer {
+    position: fixed; top: 0; right: 0; bottom: 0; z-index: 41; width: min(420px, 100%);
+    background: var(--panel-solid); border-left: 1px solid var(--line);
+    box-shadow: -30px 0 70px -40px var(--shadow);
+    overflow-y: auto; overscroll-behavior: contain; padding: 18px 24px 40px;
+    transform: translateX(100%); visibility: hidden;
+    transition: transform .5s var(--ease), visibility 0s .5s;
+  }
+  .drawer.open { transform: none; visibility: visible; transition: transform .5s var(--ease), visibility 0s; }
+  .drawer-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+  .drawer-head h2 { margin: 0; font-family: var(--display); font-weight: 420; font-size: 32px; letter-spacing: -.01em; }
+  .dgrp { padding: 16px 0; border-bottom: 1px solid var(--line); display: grid; gap: 10px; }
+  .dgrp:last-child { border-bottom: 0; }
+  .dgrp .seg button { padding: 9px 6px; font-size: 14px; }
+  .dgrp .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .dgrp .row select { flex: 1; min-width: 0; }
+  .swatches { display: flex; gap: 10px; flex-wrap: wrap; }
+  .sw-btn {
+    width: 34px; height: 34px; border-radius: 50%; cursor: pointer; border: 2px solid transparent;
+    background: var(--c); box-shadow: 0 0 0 1px var(--line) inset; position: relative;
+    transition: transform .2s var(--ease);
+  }
+  .sw-btn:hover { transform: scale(1.08); }
+  .sw-btn[aria-pressed="true"] { border-color: var(--panel-solid); box-shadow: 0 0 0 2px var(--c); }
+  .sec-list { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 12px; }
+  .sec-list .toggle { font-size: 14px; }
+  .sec-list .toggle .sw { width: 34px; height: 20px; }
+  .sec-list .toggle .sw::after { width: 14px; height: 14px; }
+  .sec-list .toggle input:checked + .sw::after { transform: translateX(14px); }
+  .keys { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; font-size: 14px; color: var(--ink-2); }
+  .keys dt { text-align: center; }
+
+  /* ---------- toasts ---------- */
+  .toasts {
+    position: fixed; left: 50%; bottom: 24px; z-index: 60; transform: translateX(-50%);
+    display: flex; flex-direction: column; align-items: center; gap: 8px;
+    width: min(520px, calc(100% - 32px)); pointer-events: none;
+  }
+  .toast {
+    transform: translateY(16px); opacity: 0;
+    background: var(--ink); color: var(--bg);
+    font-family: var(--mono); font-size: 13px;
+    padding: 10px 16px; border-radius: 999px; text-align: center; max-width: 100%;
+    transition: transform .4s var(--ease), opacity .4s;
+  }
+  .toast.show { transform: none; opacity: 1; }
+
+  /* reveal */
+  .reveal { opacity: 0; transform: translateY(18px); transition: opacity .8s var(--ease), transform .8s var(--ease); }
+  .reveal.in { opacity: 1; transform: none; }
+
+  /* clean UI: hide scenes, dev dock */
+  body.clean #scenes, body.clean .dock { display: none !important; }
+
+  /* ---------- tablet ---------- */
+  @media (max-width: 1260px) {
+    .bar { flex-wrap: wrap; column-gap: 12px; row-gap: 0; padding-top: 6px; }
+    .devchip { margin-left: auto; }
+    .actions { order: 3; width: 100%; margin-left: 0; padding: 4px 0 8px; }
+  }
+  @media (max-width: 1000px) {
+    .meta-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+
+  /* ---------- mobile ---------- */
+  @media (max-width: 860px) {
+    .wrap { width: min(100% - 32px, 1180px); }
+    .variant { font-size: 11px; }
+    .badge .long { display: none; }
+    .eq-svg .axis text { font-size: 20px; }
+    .hero { min-height: auto; padding-top: 28px; }
+    .hero-grid { grid-template-columns: 1fr; gap: 36px; }
+    .support { margin: 20px 0; }
+    .status { flex-wrap: wrap; row-gap: 4px; font-size: 12.5px; }
+    .ring:nth-child(2) { transform: translateY(-14px); }
+    .calm { grid-template-columns: 1fr; gap: 8px; }
+    .calm .scroll-cue { display: none; }
+    .block-head { grid-template-columns: 1fr; gap: 12px; }
+    .block-head p { justify-self: start; font-size: 16px; }
+    .seg button { font-size: 14px; padding: 11px 4px; }
+    .anc-detail { grid-template-columns: 1fr; }
+    .depth-row { grid-template-columns: 1fr; gap: 8px; }
+    .depth-row .hint { grid-column: 1; margin: 0; }
+    .eq-layout { grid-template-columns: 1fr; gap: 16px; }
+    .preset-list { flex-direction: row; flex-wrap: wrap; gap: 6px; }
+    .preset-list .grp { width: 100%; margin: 4px 0 0; }
+    .preset { padding: 8px 12px; border: 1px solid var(--line); border-radius: 999px; }
+    .preset small { display: none; }
+    .preset.new { margin-top: 0; }
+    .slot-ed { grid-template-columns: 1fr 1fr; }
+    .slot-ed .field { grid-column: 1 / -1; }
+    .slot-ed .primary { grid-column: 1 / -1; grid-row: 3; }
+    .band-grid { grid-template-columns: 1fr; }
+    .bass { grid-template-columns: 1fr auto; }
+    .bass input[type=range] { grid-column: 1 / -1; grid-row: 2; }
+    .gest thead { display: none; }
+    .gest, .gest tbody, .gest tr, .gest td { display: block; width: 100% !important; }
+    .gest tr { padding: 12px 0; border-bottom: 1px solid var(--line); }
+    .gest td { border: 0; padding: 4px 0; }
+    .gest td[data-side]::before { content: attr(data-side); font-family: var(--mono); font-size: 11px; color: var(--ink-3); display: block; margin-bottom: 4px; }
+    .feats { grid-template-columns: 1fr; }
+    .conn-grid { grid-template-columns: 1fr; }
+    .host { grid-template-columns: auto minmax(0, 1fr); }
+    .host .acts { grid-column: 1 / -1; justify-content: flex-start; padding-left: 52px; }
+    .host > .tag { grid-column: 2; justify-self: start; }
+    .trow { grid-template-columns: 1fr auto; grid-template-areas: "name pct" "bar bar" "flags flags"; }
+    .lanes { gap: 6px; }
+    .lane { padding: 8px; }
+    .lane h4 { font-size: 15px; flex-direction: column; gap: 0; }
+    .lane .app { font-size: 12px; padding: 5px 7px; }
+    .sess { grid-template-columns: auto minmax(0, 1fr); }
+    .sess .vol { grid-column: 2; }
+    .sess .lrs { grid-column: 1 / -1; justify-self: start; margin-left: 52px; }
+    .raw { grid-template-columns: 1fr 1fr; }
+    .raw input:nth-child(2) { grid-column: 1 / -1; grid-row: 2; }
+    .raw button { grid-column: 2; grid-row: 1; }
+    .log .ln { grid-template-columns: 1fr; gap: 0; padding: 3px 0; border-bottom: 1px dashed var(--line); }
+    .log .ts, .log .dir { display: inline; }
+    .sec-list { grid-template-columns: 1fr; }
+    .toasts { bottom: 66px; }
+    .dock-handle .mono { display: none; }
+  }
+  @media (max-width: 420px) {
+    .pill .ptxt { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+    .pill { padding: 5px; }
+    .lane h4 span { display: none; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation: none !important; transition-duration: .01ms !important; }
+    html { scroll-behavior: auto; }
+  }
+</style>
 </head>
 <body>
-  <div class="app-shell">
-    <!-- Top Header -->
-    <header class="topbar">
-      <div class="brand">
-        <div class="brand-mark" aria-hidden="true">
-          <svg viewBox="0 0 32 32" fill="none">
-            <rect x="4" y="6" width="9" height="19" rx="4.5" stroke="currentColor" stroke-width="2.2"/>
-            <rect x="19" y="6" width="9" height="19" rx="4.5" stroke="currentColor" stroke-width="2.2"/>
-            <path d="M8.5 25v3M23.5 25v3" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>
-            <circle cx="8.5" cy="11.5" r="1.5" fill="currentColor"/>
-            <circle cx="23.5" cy="11.5" r="1.5" fill="currentColor"/>
-          </svg>
-        </div>
-        <div>
-          <div class="brand-title">
-            <span id="deviceNameHeading">Hello Melody</span>
-            <span class="badge-pill" id="modelBadge">v1.2.2</span>
-          </div>
-          <div class="brand-sub" id="connectionSubtitle">Connecting to local Bluetooth RFCOMM bridge...</div>
-        </div>
-      </div>
 
-      <div class="topbar-actions">
-        <div class="conn-pill" id="connPill">
-          <span class="dot"></span>
-          <span id="connPillText">Connecting</span>
-        </div>
-
-        <button class="btn btn-ghost btn-sm" id="btnJumpSplitter" title="Jump to Per-App Ear Splitter (Left / Right audio)">
-          Ear Splitter
-        </button>
-        <button class="btn btn-ghost btn-sm" id="btnCleanUi" title="Toggle minimalist Clean UI">
-          Clean UI
-        </button>
-        <button class="btn btn-ghost btn-sm" id="btnColorMode" title="Switch Light / Dark theme">
-          Light Mode
-        </button>
-        <button class="btn btn-ghost" id="btnRefresh" title="Refresh all settings from earbuds (R)">
-          Refresh
-        </button>
-        <button class="btn btn-ghost" id="btnConnectToggle">
-          Disconnect
-        </button>
-        <button class="btn btn-warn" id="btnFindBuds" title="Ring earbuds to locate them">
-          Find Buds
-        </button>
-        <button class="btn btn-primary" id="btnCustomize">
-          Customize Dashboard
-        </button>
-      </div>
-    </header>
-
-    <!-- Error / Status Alert Banner -->
-    <div id="alertBanner" class="alert-banner hidden" role="status">
-      <span id="alertText"></span>
-      <button class="btn-icon" id="btnDismissAlert" aria-label="Dismiss">&times;</button>
+<header class="topbar" id="topbar">
+  <div class="wrap bar">
+    <div class="variant"><b>Hello Melody</b> — Calm <a class="designsw" href="studio.html" title="Switch to the Studio EQ design">Switch to Studio EQ</a></div>
+    <div class="devchip">
+      <span class="badge" title="Target device and product id"><span class="long" id="hdrModelName">Nord Buds 4 Pro</span><span class="long"> · </span><span id="hdrModelId">066814</span></span>
+      <span class="pill" id="connPill" data-state="connected" role="status"><i aria-hidden="true"></i><span class="ptxt" id="connPillText">Starting</span></span>
+      <span class="demo-tag" id="demoTag" title="No Hello Melody bridge found. Showing built-in sample data." hidden>Demo data</span>
     </div>
+    <nav class="actions" aria-label="App actions">
+      <button class="hb" type="button" id="hbConnect">Disconnect</button>
+      <button class="hb" type="button" id="hbRefresh" title="Refresh telemetry (R)">Refresh <kbd>R</kbd></button>
+      <button class="hb" type="button" id="hbFind">Find buds</button>
+      <button class="hb" type="button" id="hbClean" aria-pressed="false">Clean UI</button>
+      <button class="hb" type="button" id="hbTheme" aria-pressed="false">Dark</button>
+      <button class="hb" type="button" id="hbSplit">Ear Splitter</button>
+      <button class="hb primary" type="button" id="hbCustom" aria-expanded="false" aria-controls="drawer">Customize</button>
+    </nav>
+  </div>
+</header>
 
-    <!-- Version Update Notification Banner -->
-    <div id="updateBanner" class="update-banner hidden" role="status">
-      <div class="inline-flex">
-        <span class="badge-soft mono">UPDATE</span>
-        <span id="updateBannerText">A newer version of OneMinus + Buds is available.</span>
-      </div>
-      <div class="inline-flex">
-        <button class="btn btn-xs btn-primary" id="btnInstallUpdate">Update Now</button>
-        <a class="btn btn-xs btn-ghost" id="btnReleaseNotes" href="https://github.com/XYRDO/oneminus-buds/releases" target="_blank" rel="noopener">Release Notes</a>
-        <button class="btn-icon" id="btnDismissUpdate" aria-label="Dismiss update">&times;</button>
-      </div>
+<main>
+  <!-- ================= BANNERS ================= -->
+  <div class="wrap banners" id="banners">
+    <div class="banner alert" id="bnAlert" role="alert">
+      <span class="bdot" aria-hidden="true"></span>
+      <p><b>Right bud signal weak</b>, keep it near the PC.</p>
+      <button class="x" type="button" data-dismiss="bnAlert" aria-label="Dismiss alert"><svg viewBox="0 0 14 14"><path d="M2 2l10 10M12 2L2 12"/></svg></button>
     </div>
-
-    <!-- Workspace Quick Profiles Strip -->
-    <section class="profiles-bar" id="profilesBar">
-      <div class="profiles-left">
-        <span class="section-eyebrow">Quick Work Scenes</span>
-        <div id="profilePills" class="profile-pills"></div>
+    <div class="banner update" id="bnUpdate">
+      <span class="bdot" aria-hidden="true"></span>
+      <p><b>Hello Melody v0.2.0 is available</b> <span class="muted">· desktop app update</span></p>
+      <div class="bact">
+        <button class="btn sm primary" type="button" id="bnUpdNow">Update now</button>
+        <button class="btn sm" type="button" id="bnNotes" aria-expanded="false" aria-controls="bnNotesList">Release notes</button>
+        <button class="x" type="button" data-dismiss="bnUpdate" aria-label="Dismiss update banner"><svg viewBox="0 0 14 14"><path d="M2 2l10 10M12 2L2 12"/></svg></button>
       </div>
-      <div class="profiles-right">
-        <button class="btn btn-sm btn-ghost" id="btnSaveScene">+ Save Current as Scene</button>
-      </div>
-    </section>
-
-    <!-- Customizable Widget Grid -->
-    <main class="dashboard-grid" id="dashboardGrid">
-      <!-- Card 0: True 3D WebGL 120fps Interactive Motion Stage -->
-      <section class="card card-wide stage-card" data-widget-id="stage" draggable="true">
-        <div class="card-head stage-head">
-          <div>
-            <h2>Earbuds 3D Studio Stage <span class="badge-soft" id="stageStateBadge">Live Sync</span></h2>
-            <p class="card-sub">Interactive 3D PBR Studio &middot; Drag to rotate 360&deg;, double-click to reset</p>
-          </div>
-          <div class="card-tools stage-head-tools">
-            <span class="fps-pill mono" id="stageFpsBadge" title="Measured requestAnimationFrame refresh rate">-- FPS</span>
-            <select id="stageColorSelect" class="input-sm" title="Earbuds Finish">
-              <option value="starry_black">Finish: Starry Black</option>
-              <option value="soft_jade">Finish: Soft Jade</option>
-              <option value="moonlight">Finish: Moonlight Pearl</option>
-            </select>
-            <select id="stageBackdropSelect" class="input-sm" title="Stage Theme">
-              <option value="studio">Stage: Dark Studio</option>
-              <option value="fastpair">Stage: Aurora Lavender</option>
-              <option value="oxygen">Stage: Pearl Light</option>
-            </select>
-            <select id="stageStyleSelect" class="input-sm" title="Animation Style">
-              <option value="liquid" selected>Style: Liquid Apple</option>
-              <option value="popup">Style: Classic Popup</option>
-              <option value="showcase">Style: 360° Showcase</option>
-              <option value="magnetic">Style: Magnetic Snap</option>
-              <option value="zerog">Style: Zero-G Float</option>
-              <option value="bass">Style: Acoustic Kinetic</option>
-            </select>
-            <select id="stageSpeedSelect" class="input-sm" title="Animation Speed">
-              <option value="0.75">0.75x</option>
-              <option value="1" selected>1.0x</option>
-              <option value="1.5">1.5x</option>
-            </select>
-            <span class="drag-handle" title="Drag to reorder">::</span>
-          </div>
-        </div>
-
-        <div class="motion-viewport" id="motionViewport" data-backdrop="studio">
-          <canvas id="buds3dCanvas" class="buds-3d-canvas"></canvas>
-
-          <!-- Host Connection Tether -->
-          <div class="link-tether" id="linkTether" aria-hidden="true">
-            <div class="host-node">
-              <span class="host-dot"></span>
-              <span class="mono" id="stageHostLabel">LAPTOP · RFCOMM</span>
-            </div>
-            <div class="tether-beam">
-              <div class="tether-pulse" id="tetherPulse"></div>
-            </div>
-          </div>
-
-          <!-- Animated Popup Card Overlay -->
-          <div class="fastpair-sheet" id="fastPairSheet">
-            <div class="fp-header">
-              <strong id="fpTitle">OneMinus + Buds</strong>
-              <span class="fp-pill" id="fpStatusPill">Ready</span>
-            </div>
-            <div class="fp-sub" id="fpSubtitle">Open lid near device to connect quickly</div>
-            <div class="fp-footer">
-              <span class="mono fp-bat" id="fpBatText">L --% · R --%</span>
-              <button class="btn btn-xs btn-primary" id="fpActionBtn">Connect</button>
-            </div>
-          </div>
-
-          <div class="stage-caption" id="stageCaption">Synchronized with live earbud telemetry</div>
-        </div>
-
-        <div class="stage-controls-bar">
-          <div class="stage-triggers" id="stageTriggers">
-            <button class="pill-btn active" data-stage-mode="live">Live Sync</button>
-            <button class="pill-btn" data-stage-mode="fastpair">Fast Pair Popup</button>
-            <button class="pill-btn" data-stage-mode="open_case">Open Case Only</button>
-            <button class="pill-btn" data-stage-mode="left_out">Left Bud Out</button>
-            <button class="pill-btn" data-stage-mode="right_out">Right Bud Out</button>
-            <button class="pill-btn" data-stage-mode="in_ear">Both Buds Out</button>
-            <button class="pill-btn" data-stage-mode="close_case">Close Case</button>
-            <button class="pill-btn" data-stage-mode="connecting">Connecting</button>
-            <button class="pill-btn" data-stage-mode="pairing">Pairing</button>
-          </div>
-          <div class="inline-flex">
-            <button class="btn btn-xs btn-ghost" id="btnReplayAnim">Replay Animation</button>
-          </div>
-        </div>
-      </section>
-
-      <!-- Card 1: Battery & Wear Status -->
-      <section class="card" data-widget-id="telemetry" draggable="true">
-        <div class="card-head">
-          <div>
-            <h2>Power &amp; Wear Telemetry</h2>
-            <p class="card-sub">Live Left / Right / Case charge &amp; proximity state</p>
-          </div>
-          <div class="card-tools">
-            <span class="drag-handle" title="Drag to reorder">::</span>
-          </div>
-        </div>
-        <div class="telemetry-grid">
-          <div class="bud-tile">
-            <div class="ring-wrap">
-              <svg class="ring" viewBox="0 0 80 80">
-                <circle class="ring-bg" cx="40" cy="40" r="33"/>
-                <circle class="ring-fg" id="ringLeft" cx="40" cy="40" r="33"/>
-              </svg>
-              <div class="ring-val" id="batLeft">--%</div>
-            </div>
-            <div class="bud-meta">
-              <div class="bud-label">Left Bud <span id="chgLeft" class="chg-tag hidden">Charging</span></div>
-              <div class="wear-pill" id="wearLeft">Unknown</div>
-            </div>
-          </div>
-
-          <div class="bud-tile">
-            <div class="ring-wrap">
-              <svg class="ring" viewBox="0 0 80 80">
-                <circle class="ring-bg" cx="40" cy="40" r="33"/>
-                <circle class="ring-fg" id="ringRight" cx="40" cy="40" r="33"/>
-              </svg>
-              <div class="ring-val" id="batRight">--%</div>
-            </div>
-            <div class="bud-meta">
-              <div class="bud-label">Right Bud <span id="chgRight" class="chg-tag hidden">Charging</span></div>
-              <div class="wear-pill" id="wearRight">Unknown</div>
-            </div>
-          </div>
-
-          <div class="bud-tile">
-            <div class="ring-wrap">
-              <svg class="ring" viewBox="0 0 80 80">
-                <circle class="ring-bg" cx="40" cy="40" r="33"/>
-                <circle class="ring-fg ring-case" id="ringCase" cx="40" cy="40" r="33"/>
-              </svg>
-              <div class="ring-val" id="batCase">--%</div>
-            </div>
-            <div class="bud-meta">
-              <div class="bud-label">Charging Case <span id="chgCase" class="chg-tag hidden">Charging</span></div>
-              <div class="wear-pill" id="wearCase">Closed</div>
-              <div class="micro-note" id="caseNote">Open case lid to read live case %</div>
-            </div>
-          </div>
-        </div>
-        <div class="hw-strip">
-          <span>MAC: <code id="hwMac">--</code></span>
-          <span>Firmware: <code id="hwFw">--</code></span>
-          <span>Protocol: <code>RFCOMM 0x079A</code></span>
-        </div>
-      </section>
-
-      <!-- Card 2: Noise Control (ANC) -->
-      <section class="card" data-widget-id="anc" draggable="true">
-        <div class="card-head">
-          <div>
-            <h2>Noise Control</h2>
-            <p class="card-sub">Active Noise Cancellation, Transparency &amp; Hold cycle</p>
-          </div>
-          <div class="card-tools">
-            <span class="badge-soft" id="ancCurrentBadge">--</span>
-            <span class="drag-handle" title="Drag to reorder">::</span>
-          </div>
-        </div>
-
-        <div class="segmented-3" id="ancTopBar">
-          <button class="seg-btn" data-anc="anc_deep">Noise Cancellation</button>
-          <button class="seg-btn" data-anc="off">Off</button>
-          <button class="seg-btn" data-anc="transparency">Transparency</button>
-        </div>
-
-        <div class="sub-block">
-          <div class="sub-label">ANC Depth Mode</div>
-          <div class="pill-row" id="ancDepthPills">
-            <button class="pill-btn" data-anc="anc_smart">Auto / Smart</button>
-            <button class="pill-btn" data-anc="anc_deep">Deep (High)</button>
-            <button class="pill-btn" data-anc="anc_medium">Moderate</button>
-            <button class="pill-btn" data-anc="anc_light">Mild (Low)</button>
-          </div>
-        </div>
-
-        <div class="sub-block">
-          <div class="sub-head">
-            <span class="sub-label">Touch &amp; Hold Switch Cycle</span>
-            <span class="micro-note">Select at least 2 modes</span>
-          </div>
-          <div class="check-row" id="holdCycleChecks">
-            <label class="check-chip"><input type="checkbox" value="anc"/> Noise Cancellation</label>
-            <label class="check-chip"><input type="checkbox" value="transparency"/> Transparency</label>
-            <label class="check-chip"><input type="checkbox" value="off"/> Off</label>
-          </div>
-        </div>
-
-        <div class="sub-block fit-row">
-          <div>
-            <div class="sub-label">Earbud Fit &amp; Seal Test</div>
-            <div class="micro-note" id="fitTestStatus">Checks acoustic seal while wearing both buds</div>
-          </div>
-          <button class="btn btn-sm btn-ghost" id="btnFitTest">Run Fit Test</button>
-        </div>
-      </section>
-
-      <!-- Card 3: Audio & 6-Band EQ Studio -->
-      <section class="card card-wide" data-widget-id="eq" draggable="true">
-        <div class="card-head">
-          <div>
-            <h2>Audio &amp; Equalizer Studio</h2>
-            <p class="card-sub" id="eqCardSub">Built-in sound modes, BassWave (-10 to +10), and custom EQ</p>
-          </div>
-          <div class="card-tools">
-            <span class="drag-handle" title="Drag to reorder">::</span>
-          </div>
-        </div>
-
-        <div class="eq-top-row">
-          <div class="sub-block flex-1">
-            <div class="sub-label">Built-In Presets</div>
-            <div class="pill-row" id="builtInEqPills"></div>
-          </div>
-
-          <div class="sub-block flex-1">
-            <div class="sub-head">
-              <span class="sub-label">BassWave&trade; Intensity</span>
-              <div class="inline-flex">
-                <strong id="bassWaveVal" class="accent-num">0</strong>
-                <label class="switch-sm" title="Toggle BassWave ON/OFF">
-                  <input type="checkbox" id="toggleBassWaveOn" />
-                  <span class="slider"></span>
-                </label>
-              </div>
-            </div>
-            <div class="range-wrap">
-              <span class="range-end">-10</span>
-              <input type="range" id="bassWaveSlider" min="-10" max="10" step="1" value="0" />
-              <span class="range-end">+10</span>
-            </div>
-          </div>
-        </div>
-
-        <div class="eq-studio-layout">
-          <div class="eq-presets-col">
-            <div class="sub-head">
-              <span class="sub-label">On-Buds Custom EQs <span id="customEqCount">(0/3)</span></span>
-              <button class="btn btn-xs btn-ghost" id="btnNewCustomEq">+ New Slot</button>
-            </div>
-            <div id="hardwareCustomEqList" class="custom-eq-list"></div>
-
-            <div class="sub-label mt-12">Studio Quick Curves (Apply Instantly)</div>
-            <div id="studioCurvesList" class="curve-chips"></div>
-          </div>
-
-          <div class="eq-editor-col">
-            <div class="eq-editor-head">
-              <input type="text" id="eqEditName" class="input-sm" maxlength="20" placeholder="Custom Preset Name" value="Work Studio" />
-              <div class="inline-flex">
-                <button class="btn btn-xs btn-ghost" id="btnResetEqFlat">Flatten</button>
-                <button class="btn btn-xs btn-primary" id="btnApplyCustomEq">Save &amp; Activate on Buds</button>
-                <button class="btn btn-xs btn-danger hidden" id="btnDeleteCustomEq">Delete</button>
-              </div>
-            </div>
-
-            <svg id="eqCurveSvg" class="eq-curve-svg" viewBox="0 0 480 120" preserveAspectRatio="none"></svg>
-
-            <div class="eq-sliders-grid" id="eqSlidersGrid"></div>
-          </div>
-        </div>
-      </section>
-
-      <!-- Card 4: Touch Controls & Gestures -->
-      <section class="card" data-widget-id="gestures" draggable="true">
-        <div class="card-head">
-          <div>
-            <h2>Touch Controls</h2>
-            <p class="card-sub">Remap Left &amp; Right bud tap and hold actions</p>
-          </div>
-          <div class="card-tools">
-            <span class="drag-handle" title="Drag to reorder">::</span>
-          </div>
-        </div>
-        <div class="gesture-columns">
-          <div>
-            <div class="bud-col-title">Left Earbud</div>
-            <div id="gesturesLeft" class="gesture-list"></div>
-          </div>
-          <div>
-            <div class="bud-col-title">Right Earbud</div>
-            <div id="gesturesRight" class="gesture-list"></div>
-          </div>
-        </div>
-      </section>
-
-      <!-- Card 5: Features & Dual Connection -->
-      <section class="card" data-widget-id="features" draggable="true">
-        <div class="card-head">
-          <div>
-            <h2>Features &amp; Dual Connection</h2>
-            <p class="card-sub">Smart toggles &amp; devices stored on earbuds</p>
-          </div>
-          <div class="card-tools">
-            <span class="drag-handle" title="Drag to reorder">::</span>
-          </div>
-        </div>
-
-        <div id="featureSwitchesList" class="feature-list"></div>
-
-        <div class="sub-block mt-12">
-          <div class="sub-head">
-            <span class="sub-label">Paired Host Devices on Buds</span>
-            <span class="micro-note" id="dualHint">Stored in earbud memory</span>
-          </div>
-          <div id="pairedDevicesList" class="paired-list"></div>
-        </div>
-      </section>
-
-      <!-- Card 6: Per-App Ear Splitter (WASAPI Left / Both / Right) -->
-      <section class="card card-wide" data-widget-id="splitter" draggable="true">
-        <div class="card-head">
-          <div>
-            <h2>Per-App Ear Splitter <span class="badge-soft" id="audioEndpointBadge">Default Output</span></h2>
-            <p class="card-sub">Route separate Windows apps to your Left or Right earbud via WASAPI <code>IChannelAudioVolume</code></p>
-          </div>
-          <div class="card-tools">
-            <button class="btn btn-xs btn-ghost" id="btnRefreshAudio">Refresh Apps</button>
-            <button class="btn btn-xs btn-ghost" id="btnResetAudioSplit">Reset All Stereo</button>
-            <span class="drag-handle" title="Drag to reorder">::</span>
-          </div>
-        </div>
-
-        <div class="splitter-ear-map" id="splitterEarMap">
-          <div class="ear-lane ear-lane-left">
-            <div class="ear-lane-head"><span class="ear-dot left"></span>Left Earbud Only (L)</div>
-            <div class="ear-lane-chips" id="earLeftApps"><span class="micro-note">Shared stereo</span></div>
-          </div>
-          <div class="ear-lane ear-lane-both">
-            <div class="ear-lane-head"><span class="ear-dot both"></span>Balanced Stereo (L+R)</div>
-            <div class="ear-lane-chips" id="earBothApps"><span class="micro-note">Scanning active apps...</span></div>
-          </div>
-          <div class="ear-lane ear-lane-right">
-            <div class="ear-lane-head"><span class="ear-dot right"></span>Right Earbud Only (R)</div>
-            <div class="ear-lane-chips" id="earRightApps"><span class="micro-note">Shared stereo</span></div>
-          </div>
-        </div>
-
-        <div id="audioSessionsList" class="splitter-list"></div>
-
-        <div class="splitter-tip">
-          <strong>Split Guide:</strong>
-          For two YouTube streams, open Tab 1 in <em>Edge</em> (Left) and Tab 2 in <em>Chrome / Firefox</em> (Right). For Laptop + Mobile simultaneously, forward phone audio over USB (e.g. <code>scrcpy</code>) and route that app to <strong>Right</strong>.
-        </div>
-      </section>
-    </main>
-
-    <!-- Separate Bottom Developer Mode Section -->
-    <footer class="dev-dock" id="devDock" aria-label="Developer mode">
-      <div class="dev-dock-bar">
-        <div class="dev-dock-info">
-          <span class="badge-pill mono dev-badge">DEV MODE</span>
-          <span class="dev-dock-title">Protocol Inspector, Bitmaps &amp; Live Hardware Diagnostics</span>
-        </div>
-        <div class="inline-flex">
-          <button class="btn btn-sm btn-ghost" id="btnToggleDevMode" aria-expanded="false">
-            Open Developer Mode
-          </button>
-        </div>
-      </div>
-
-      <section class="dev-panel hidden" id="devPanel">
-        <div class="card-head">
-          <div>
-            <h2>Protocol Inspector &amp; Lab</h2>
-            <p class="card-sub">Live OPOv1 RFCOMM packet stream, capability bitmap &amp; safe diagnostic queries</p>
-          </div>
-          <div class="card-tools">
-            <label class="micro-toggle"><input type="checkbox" id="chkPauseLog" /> Pause</label>
-            <button class="btn btn-xs btn-ghost" id="btnClearLog">Clear</button>
-          </div>
-        </div>
-
-        <div class="dev-meta-grid" id="devMetaGrid">
-          <div class="dev-stat"><span class="sub-label">Product ID</span><span class="mono" id="devPid">064414</span></div>
-          <div class="dev-stat"><span class="sub-label">RFCOMM UUID</span><span class="mono">0000079A-...A5A5</span></div>
-          <div class="dev-stat"><span class="sub-label">Bitmap / Caps</span><span class="mono" id="devBitmap">--</span></div>
-          <div class="dev-stat"><span class="sub-label">Raw Wear L/R/C</span><span class="mono" id="devRawWear">--</span></div>
-        </div>
-
-        <div class="lab-controls">
-          <div class="quick-queries">
-            <button class="btn btn-xs btn-ghost" data-raw-cmd="0100" data-raw-pay="">0100 Bitmap</button>
-            <button class="btn btn-xs btn-ghost" data-raw-cmd="0103" data-raw-pay="">0103 ProductID</button>
-            <button class="btn btn-xs btn-ghost" data-raw-cmd="0105" data-raw-pay="">0105 Firmware</button>
-            <button class="btn btn-xs btn-ghost" data-raw-cmd="0106" data-raw-pay="">0106 Battery</button>
-            <button class="btn btn-xs btn-ghost" data-raw-cmd="0109" data-raw-pay="">0109 Wear</button>
-            <button class="btn btn-xs btn-ghost" data-raw-cmd="010C" data-raw-pay="01 01">010C ANC</button>
-            <button class="btn btn-xs btn-ghost" data-raw-cmd="0108" data-raw-pay="">0108 Gestures</button>
-            <button class="btn btn-xs btn-ghost" data-raw-cmd="0112" data-raw-pay="">0112 Devices</button>
-          </div>
-          <form id="rawSendForm" class="raw-form">
-            <input type="text" id="rawCmdInput" class="input-sm mono" placeholder="Cmd (e.g. 0106)" maxlength="6" />
-            <input type="text" id="rawPayloadInput" class="input-sm mono flex-1" placeholder="Payload hex (optional, e.g. 01 01) — 0x03xx OTA blocked" />
-            <button type="submit" class="btn btn-xs btn-primary">Send Frame</button>
-          </form>
-        </div>
-
-        <div id="packetLogStream" class="packet-log mono"></div>
-      </section>
-
-      <div class="legal-footer">
-        <strong>Legal &amp; Open-Source Interoperability Notice:</strong>
-        <strong>Hello Melody</strong> is a Rust rewrite with additional bridge/API work.
-        Credit to <a href="https://github.com/XYRDO/oneminus-buds" target="_blank" rel="noopener">XYRDO / OneMinus + Buds</a> for starting the original clean-room studio.
-        Independent MIT utility for local Bluetooth Classic RFCOMM on user-owned hardware — not affiliated with any OEM. Firmware flashing (<code>0x03xx</code>) is hard-blocked.
-      </div>
-    </footer>
+      <ul class="notes" id="bnNotesList" hidden>
+        <li>Ear Splitter remembers each app's lane between launches.</li>
+        <li>Quieter reconnect handling when the PC wakes from sleep.</li>
+        <li>Smaller installer, and the Rust bridge starts faster.</li>
+      </ul>
+    </div>
   </div>
 
-  <!-- Customization Drawer -->
-  <aside id="customizeDrawer" class="drawer hidden" aria-label="Dashboard customization">
-    <div class="drawer-backdrop" id="drawerBackdrop"></div>
-    <div class="drawer-panel">
-      <div class="drawer-head">
-        <h3>Customize Dashboard</h3>
-        <button class="btn-icon" id="btnCloseDrawer" aria-label="Close">&times;</button>
+  <!-- ================= HERO ================= -->
+  <section class="hero wrap" aria-label="Overview">
+    <div class="hero-grid">
+      <div>
+        <p class="eyebrow">Earbud studio for Windows</p>
+        <h1 class="brand">Hello<span class="m">Melody</span></h1>
+        <p class="support">Your earbuds, tuned quietly from the desk.</p>
+        <div class="status" id="status" data-state="connected" role="status" aria-live="polite">
+          <span class="pulse" aria-hidden="true"></span>
+          <span id="statusText">Connected</span>
+          <span class="sep">/</span>
+          <span id="deviceName">Nord Buds 4 Pro</span>
+          <span class="sep">/</span>
+          <span id="lastSeen">updated now</span>
+        </div>
       </div>
 
-      <div class="drawer-body">
-        <div class="drawer-section">
-          <div class="sub-label">Appearance &amp; Mode</div>
-          <div class="pill-row">
-            <button class="pill-btn" data-set-color-mode="dark">Dark Liquid Glass</button>
-            <button class="pill-btn" data-set-color-mode="light">Light Liquid Glass</button>
-          </div>
-          <div class="pill-row">
-            <button class="pill-btn" data-set-ui-mode="full">Full Studio UI</button>
-            <button class="pill-btn" data-set-ui-mode="clean">Clean UI</button>
-          </div>
-          <div class="feature-row mt-12">
-            <div>
-              <div class="feature-title">OneMinus (1-) Custom Cursor</div>
-              <div class="feature-desc">Precision obsidian &amp; crimson studio pointer</div>
-            </div>
-            <label class="switch-sm">
-              <input type="checkbox" id="chkCustomCursor" checked />
-              <span class="slider"></span>
-            </label>
-          </div>
-        </div>
-
-        <div class="drawer-section">
-          <div class="sub-label">Software Updates &amp; Version</div>
-          <div class="feature-row">
-            <div>
-              <div class="feature-title" id="drawerVersionTitle">Hello Melody v0.1.0</div>
-              <div class="feature-desc">Rust rewrite · credit to XYRDO for starting OneMinus + Buds</div>
-              <div class="feature-desc" id="drawerUpdateText">Checks GitHub Releases cleanly (zero telemetry)</div>
-            </div>
-            <button class="btn btn-xs btn-primary" id="btnCheckUpdates">Check</button>
-          </div>
-        </div>
-
-        <div class="drawer-section">
-          <div class="sub-label">Accent Theme</div>
-          <div class="theme-swatches" id="themeSwatches">
-            <button class="swatch" data-set-theme="crimson" style="--sw:#ff3b5c">Crimson</button>
-            <button class="swatch" data-set-theme="cyan" style="--sw:#22d3ee">Studio Cyan</button>
-            <button class="swatch" data-set-theme="emerald" style="--sw:#10b981">Emerald</button>
-            <button class="swatch" data-set-theme="amber" style="--sw:#f59e0b">Amber</button>
-            <button class="swatch" data-set-theme="violet" style="--sw:#a855f7">Violet</button>
-          </div>
-        </div>
-
-        <div class="drawer-section">
-          <div class="sub-label">Layout Density</div>
-          <div class="pill-row">
-            <button class="pill-btn" data-set-density="comfort">Comfortable</button>
-            <button class="pill-btn" data-set-density="compact">Compact</button>
-          </div>
-        </div>
-
-        <div class="drawer-section">
-          <div class="sub-label">Visible Cards &amp; Order</div>
-          <p class="micro-note">Toggle cards on/off or drag cards directly on the dashboard.</p>
-          <div id="widgetToggles" class="widget-toggle-list"></div>
-        </div>
-
-        <div class="drawer-section">
-          <div class="sub-label">Bluetooth Target Device</div>
-          <div class="inline-flex">
-            <select id="btDeviceSelect" class="input-sm flex-1"></select>
-            <button class="btn btn-xs btn-primary" id="btnSwitchTarget">Connect</button>
-          </div>
-        </div>
-
-        <div class="drawer-section">
-          <div class="sub-label">Keyboard Shortcuts</div>
-          <div class="shortcut-list">
-            <div><kbd>1</kbd> ANC Deep</div>
-            <div><kbd>2</kbd> Transparency</div>
-            <div><kbd>3</kbd> Noise Control Off</div>
-            <div><kbd>G</kbd> Toggle Game Mode</div>
-            <div><kbd>R</kbd> Refresh Telemetry</div>
-          </div>
-        </div>
-
-        <div class="drawer-section">
-          <button class="btn btn-sm btn-ghost w-full" id="btnResetLayout">Reset Layout &amp; Defaults</button>
-        </div>
+      <div class="rings" aria-label="Battery and wear">
+        <div class="ring" id="ringL"></div>
+        <div class="ring" id="ringC"></div>
+        <div class="ring" id="ringR"></div>
       </div>
     </div>
-  </aside>
 
-  <!-- Toast Stack -->
-  <div id="toastStack" class="toast-stack"></div>
+    <div class="calm">
+      <span class="calm-label">Noise control <strong id="calmMode">Deep</strong></span>
+      <svg viewBox="0 0 1000 64" preserveAspectRatio="none" aria-hidden="true">
+        <path class="ghost" id="calmGhost"></path>
+        <path id="calmLine"></path>
+      </svg>
+      <a class="scroll-cue" href="#noise">Tune <span>&darr;</span></a>
+    </div>
+  </section>
 
-  <script type="module" src="/app.js?v=1.2.2"></script>
+  <!-- ================= 01 SCENES ================= -->
+  <section class="block wrap reveal" id="scenes">
+    <div class="block-head">
+      <div><span class="num">01</span><h2>Set the <em>scene</em></h2></div>
+      <p>One tap sets noise control, EQ, BassWave and the toggles that belong with them.</p>
+    </div>
+    <div class="panel">
+      <div class="scenes" id="sceneList"></div>
+      <div class="scene-save">
+        <button class="btn" type="button" id="sceneAdd">+ Save current as scene</button>
+        <form id="sceneForm" hidden autocomplete="off">
+          <input class="txt" id="sceneName" maxlength="28" placeholder="Scene name, e.g. Focus Coding" aria-label="Scene name">
+          <button class="btn primary" type="submit">Save</button>
+          <button class="btn" type="button" id="sceneCancel">Cancel</button>
+        </form>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= 02 POWER ================= -->
+  <section class="block wrap reveal" id="power">
+    <div class="block-head">
+      <div><span class="num">02</span><h2>Power &amp; <em>wear</em></h2></div>
+      <p>Battery, charging and where each bud is right now. Read from the buds every few seconds.</p>
+    </div>
+    <div class="panel">
+      <div class="tele" id="tele"></div>
+      <div class="tele-foot">
+        <p class="muted" id="caseNote"></p>
+        <p class="hw">MAC <span id="hwMac">--</span> · Buds firmware <span id="fwVer">--</span> <span class="muted">(read-only)</span></p>
+        <p class="mono muted" id="teleAgo">updated now</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= 03 NOISE ================= -->
+  <section class="block wrap reveal" id="noise">
+    <div class="block-head">
+      <div><span class="num">03</span><h2>Choose your <em>quiet</em></h2></div>
+      <p>Pick how much of the room gets through. The line under the hero follows along.</p>
+    </div>
+    <div class="panel">
+      <div class="seg" role="radiogroup" aria-label="Noise control" id="modeSeg" style="--n:3">
+        <span class="thumb" aria-hidden="true"></span>
+      </div>
+      <div class="anc-detail">
+        <p id="ancDesc"></p>
+        <div class="depth" id="ancDepth" aria-hidden="true"></div>
+      </div>
+      <div class="depth-row sub-row" id="depthRow">
+        <span class="lbl">Cancellation depth</span>
+        <div class="seg sm" role="radiogroup" aria-label="Cancellation depth" id="depthSeg" style="--n:4">
+          <span class="thumb" aria-hidden="true"></span>
+        </div>
+        <p class="hint" id="depthHint" hidden>Turn on noise cancellation to choose a depth.</p>
+      </div>
+      <div class="anc-extra sub-row">
+        <span class="lbl" id="cycleLbl">Touch &amp; hold cycles through</span>
+        <div class="chk-group" id="cycle" role="group" aria-labelledby="cycleLbl" aria-describedby="cycleHint"></div>
+        <span class="muted" id="cycleHint">At least two stay selected.</span>
+      </div>
+      <div class="anc-extra sub-row">
+        <span class="lbl">Fit check</span>
+        <button class="btn" type="button" id="fitBtn">Run fit test</button>
+        <span class="muted" id="fitResult" role="status"></span>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= 04 SOUND ================= -->
+  <section class="block wrap reveal" id="sound">
+    <div class="block-head">
+      <div><span class="num">04</span><h2>Shape the <em>sound</em></h2></div>
+      <p>Start from a preset or a quick curve, drag any point, then save it to one of three slots on the buds.</p>
+    </div>
+    <div class="panel">
+      <div class="eq-layout">
+        <div class="preset-list" aria-label="EQ presets and on-bud slots" id="presetList"></div>
+        <div class="eq-stage">
+          <svg class="eq-svg" id="eqSvg" viewBox="0 0 640 260" aria-label="Equalizer curve">
+            <defs>
+              <linearGradient id="eqFill" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0" style="stop-color: var(--sea); stop-opacity: .22"/>
+                <stop offset="1" style="stop-color: var(--sea); stop-opacity: 0"/>
+              </linearGradient>
+            </defs>
+            <g class="grid" id="eqGrid"></g>
+            <g class="axis" id="eqAxis"></g>
+            <path class="area" id="eqArea"></path>
+            <path class="curve" id="eqCurve"></path>
+            <g id="eqHandles"></g>
+          </svg>
+          <div class="eq-foot">
+            <span class="muted" id="eqNote" role="status">Balanced is a flat reference curve.</span>
+            <span class="mono muted" id="eqBands">10 bands · -6 to +6 dB</span>
+          </div>
+          <div class="qc">
+            <span class="lbl">Studio Quick Curves</span>
+            <div class="chips" id="quickCurves"></div>
+          </div>
+          <div class="slot-ed">
+            <label class="field"><span class="lbl">Slot name · <span id="slotCount">2 / 3</span></span>
+              <input class="txt" id="slotName" maxlength="20" placeholder="Name for a new slot" autocomplete="off"></label>
+            <button class="btn" type="button" id="slotFlat">Flatten</button>
+            <button class="btn primary" type="button" id="slotSave">Save &amp; activate on buds</button>
+            <button class="btn danger" type="button" id="slotDel">Delete</button>
+          </div>
+          <details class="bands">
+            <summary>Per-band sliders</summary>
+            <div class="band-grid" id="bandGrid"></div>
+          </details>
+        </div>
+      </div>
+      <div class="bass sub-row" id="bassRow">
+        <label class="toggle"><input type="checkbox" id="bassOn" checked><span class="sw"></span><b>BassWave</b></label>
+        <input type="range" id="bassWave" min="-10" max="10" step="1" value="2" aria-label="BassWave level">
+        <output id="bassOut" for="bassWave">+2</output>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= 05 CONTROLS ================= -->
+  <section class="block wrap reveal" id="controls">
+    <div class="block-head">
+      <div><span class="num">05</span><h2>Taps that <em>fit</em> you</h2></div>
+      <p>Set what each bud does when you tap or hold it. Left and right are set separately.</p>
+    </div>
+    <div class="panel">
+      <table class="gest">
+        <thead><tr><th>Gesture</th><th>Left bud</th><th>Right bud</th></tr></thead>
+        <tbody id="gestBody"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- ================= 06 FEATURES + DEVICES ================= -->
+  <section class="block wrap reveal" id="connection">
+    <div class="block-head">
+      <div><span class="num">06</span><h2>Features &amp; <em>devices</em></h2></div>
+      <p>The switches that stay on the buds, and the devices they remember. With dual connection, you choose which two.</p>
+    </div>
+    <div class="panel">
+      <div class="feats" id="feats"></div>
+    </div>
+    <div class="conn-grid" style="margin-top: var(--gap)">
+      <div class="panel">
+        <div class="dev-head"><h3>Paired devices</h3><span class="mono muted" id="hostSummary"></span></div>
+        <div id="hosts"></div>
+        <p class="dev-note" id="hostNote"></p>
+      </div>
+      <div class="panel find" id="findPanel">
+        <h3>Find your buds</h3>
+        <p class="muted">Plays a rising chime on one bud at a time.</p>
+        <div class="find-row">
+          <button class="btn find-btn" type="button" data-side="left">Chime left</button>
+          <button class="btn find-btn" type="button" data-side="right">Chime right</button>
+        </div>
+        <p class="warn">Take the buds out of your ears first. The chime is loud.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= 07 EAR SPLITTER ================= -->
+  <section class="block wrap reveal" id="splitter">
+    <div class="block-head">
+      <div><span class="num">07</span><h2>Split by <em>ear</em></h2></div>
+      <p>Send each Windows app to the left ear, the right ear or both. A call in one ear, music in the other.</p>
+    </div>
+    <div class="panel">
+      <div class="split-top">
+        <span class="badge" id="endpoint">Output · Nord Buds 4 Pro · Stereo</span>
+        <div class="acts">
+          <button class="btn sm" type="button" id="spRefresh">Refresh apps</button>
+          <button class="btn sm" type="button" id="spReset">Reset all to stereo</button>
+        </div>
+      </div>
+      <div class="lanes" id="lanes" aria-label="Ear map"></div>
+      <div class="sessions" id="sessions" aria-label="Audio sessions"></div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>Started by <a href="https://github.com/XYRDO/oneminus-buds" target="_blank" rel="noopener">XYRDO / OneMinus + Buds</a> · Hello Melody Rust rewrite UI</span>
+    <span class="mono">Calm design<span id="footMode"></span> · <a href="studio.html">Studio EQ design</a></span>
+  </div>
+</footer>
+
+<!-- ================= DEV DOCK ================= -->
+<div class="dock" id="dock">
+  <button class="dock-handle" type="button" id="dockHandle" aria-expanded="false" aria-controls="dockBody"><span class="dot" aria-hidden="true"></span>Developer mode <span class="mono">inspector</span></button>
+  <div class="dock-body" id="dockBody" role="region" aria-label="Protocol inspector and lab">
+    <div class="wrap dock-in">
+      <div class="dock-top">
+        <h3>Protocol inspector &amp; lab</h3>
+        <label class="toggle"><input type="checkbox" id="logPause"><span class="sw"></span>Pause log</label>
+        <button class="btn sm" type="button" id="logClear">Clear</button>
+        <button class="x" type="button" id="dockClose" aria-label="Close developer dock"><svg viewBox="0 0 14 14"><path d="M2 2l10 10M12 2L2 12"/></svg></button>
+      </div>
+      <div class="meta-grid">
+        <div><span class="lbl">Product ID</span><b id="devPid">066814</b></div>
+        <div><span class="lbl">Capability bitmap</span><b id="devBitmap">0x0F7B3E1D</b></div>
+        <div><span class="lbl">Raw wear L / R / C</span><b id="devWear">01 / 01 / 03</b></div>
+        <div><span class="lbl">Transport</span><b id="devTransport">RFCOMM</b></div>
+      </div>
+      <div class="qq" id="quickQ" aria-label="Quick queries"></div>
+      <form class="raw" id="rawForm" autocomplete="off">
+        <input class="txt mono" id="rawCmd" maxlength="4" placeholder="Cmd 0106" aria-label="Command hex">
+        <input class="txt mono" id="rawPay" placeholder="Payload hex (optional), e.g. 01 02" aria-label="Payload hex">
+        <button class="btn primary" type="submit">Send</button>
+      </form>
+      <p class="raw-msg" id="rawMsg" role="status">03xx firmware/OTA commands are blocked.</p>
+      <div class="log" id="devLog" aria-label="Live packet log" tabindex="0"></div>
+    </div>
+  </div>
+</div>
+
+<!-- ================= CUSTOMIZE DRAWER ================= -->
+<div class="scrim" id="scrim"></div>
+<aside class="drawer" id="drawer" aria-label="Customize" inert>
+  <div class="drawer-head">
+    <h2>Customize</h2>
+    <button class="x" type="button" id="drawerClose" aria-label="Close customize"><svg viewBox="0 0 14 14"><path d="M2 2l10 10M12 2L2 12"/></svg></button>
+  </div>
+
+  <div class="dgrp">
+    <span class="lbl">Design</span>
+    <div class="chips" role="group" aria-label="Design">
+      <a class="chip" href="index.html" aria-pressed="true" aria-current="page">Calm</a>
+      <a class="chip" href="studio.html" aria-pressed="false">Studio EQ</a>
+    </div>
+    <span class="muted">Same features, two layouts. Pick the one you like.</span>
+  </div>
+
+  <div class="dgrp">
+    <span class="lbl">Color mode</span>
+    <div class="seg sm" id="dTheme" role="radiogroup" aria-label="Color mode" style="--n:2"><span class="thumb" aria-hidden="true"></span></div>
+  </div>
+  <div class="dgrp">
+    <span class="lbl">UI mode</span>
+    <div class="seg sm" id="dUi" role="radiogroup" aria-label="UI mode" style="--n:2"><span class="thumb" aria-hidden="true"></span></div>
+    <span class="muted">Clean UI hides the scenes and developer dock.</span>
+  </div>
+  <div class="dgrp">
+    <label class="toggle"><input type="checkbox" id="dCursor"><span class="sw"></span>Hello Melody cursor</label>
+  </div>
+  <div class="dgrp">
+    <span class="lbl">Accent</span>
+    <div class="swatches" id="dAccent" role="group" aria-label="Accent theme"></div>
+  </div>
+  <div class="dgrp">
+    <span class="lbl">Density</span>
+    <div class="seg sm" id="dDensity" role="radiogroup" aria-label="Density" style="--n:2"><span class="thumb" aria-hidden="true"></span></div>
+  </div>
+  <div class="dgrp">
+    <span class="lbl">Show sections</span>
+    <div class="sec-list" id="dSections"></div>
+  </div>
+  <div class="dgrp">
+    <span class="lbl">Target Bluetooth buds</span>
+    <div class="row">
+      <select id="dTarget" aria-label="Target earbuds">
+        <option value="pro4">Nord Buds 4 Pro</option>
+        <option value="pro3">Nord Buds 3 Pro</option>
+      </select>
+      <button class="btn primary" type="button" id="dTargetGo">Connect</button>
+    </div>
+    <span class="muted" id="dTargetNote">Both pairs are paired with this PC.</span>
+  </div>
+  <div class="dgrp">
+    <span class="lbl">Software updates &amp; version</span>
+    <div class="row"><b>Hello Melody v0.1.0</b><span class="sp" style="flex:1"></span><button class="btn sm" type="button" id="dCheck">Check</button></div>
+    <span class="muted" id="dCheckOut" role="status">Desktop app only. Buds firmware is not updated here.</span>
+  </div>
+  <div class="dgrp">
+    <span class="lbl">Keyboard shortcuts</span>
+    <dl class="keys">
+      <dt><kbd>1</kbd></dt><dd style="margin:0">Noise cancellation, Deep</dd>
+      <dt><kbd>2</kbd></dt><dd style="margin:0">Transparency</dd>
+      <dt><kbd>3</kbd></dt><dd style="margin:0">Noise control off</dd>
+      <dt><kbd>G</kbd></dt><dd style="margin:0">Toggle game mode</dd>
+      <dt><kbd>R</kbd></dt><dd style="margin:0">Refresh telemetry</dd>
+      <dt><kbd>Esc</kbd></dt><dd style="margin:0">Close drawer or chooser</dd>
+    </dl>
+  </div>
+  <div class="dgrp">
+    <button class="btn" type="button" id="dReset">Reset layout &amp; defaults</button>
+  </div>
+</aside>
+
+<div class="toasts" id="toasts" role="status" aria-live="polite"></div>
+
+<script src="bridge.js?v=0.1.1"></script>
+<script>
+(() => {
+  "use strict";
+  const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const root = document.documentElement;
+  const $ = (s, r = document) => r.querySelector(s);
+  const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+  const SVGNS = "http://www.w3.org/2000/svg";
+  const el = (tag, attrs = {}, ns) => {
+    const n = ns ? document.createElementNS(SVGNS, tag) : document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v);
+    return n;
+  };
+  const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const sign = v => (v > 0 ? "+" : "") + v;
+  const store = {
+    get(k, d) { try { const v = localStorage.getItem("hm-a-" + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
+    set(k, v) { try { localStorage.setItem("hm-a-" + k, JSON.stringify(v)); } catch (e) { /* storage blocked */ } },
+  };
+
+  /* ---------------- models ---------------- */
+  const z = n => Array.from({ length: n }, () => 0);
+  const MODELS = {
+    pro4: {
+      id: "pro4", name: "Nord Buds 4 Pro", pid: "066814", bitmap: "0x0F7B3E1D", switching: true,
+      freqs: [31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000],
+      presets: [
+        { id: "balanced", bid: 0, name: "Balanced", gains: z(10), note: "Balanced is a flat reference curve." },
+        { id: "serenade", bid: 2, name: "Serenade", gains: [-1, -1, 0, 0, 1, 2, 3, 2, 1, 0], note: "Serenade lifts the mids and presence for long, easy listening." },
+        { id: "bass", bid: 1, name: "Bass", gains: [5, 5, 4, 2, 0, -1, -1, 0, 0, 1], note: "Bass gives a warm, full low end with a touch of air kept on top." },
+      ],
+      slots: [
+        { id: "s4a", name: "Work Studio", gains: [-2, -1, 0, 1, 2, 3, 3, 2, 1, 0] },
+        { id: "s4b", name: "Night Walk", gains: [3, 3, 2, 1, 0, -1, -2, -2, -3, -3] },
+      ],
+    },
+    pro3: {
+      id: "pro3", name: "Nord Buds 3 Pro", pid: "064414", bitmap: "0x07391C0D", switching: false,
+      freqs: [62, 250, 1000, 4000, 8000, 16000],
+      presets: [
+        { id: "balanced", bid: 3, name: "Balanced", gains: z(6), note: "Balanced is a flat reference curve." },
+        { id: "vocals", bid: 4, name: "Clear Vocals", gains: [-1, -1, 1, 3, 2, 0], note: "Clear Vocals lifts the presence range so speech sits forward." },
+        { id: "bass", bid: 5, name: "Bass", gains: [5, 3, 0, -1, 0, 1], note: "Bass gives a warmer low end with a little air kept on top." },
+      ],
+      slots: [
+        { id: "s3a", name: "Work Studio", gains: [-1, 1, 3, 2, 1, 0] },
+        { id: "s3b", name: "Night Walk", gains: [3, 2, 0, -2, -3, -3] },
+      ],
+    },
+  };
+  const model = () => MODELS[state.model];
+  // sample on-bud slots for demo mode only; live mode fills slots from the bridge (customEqs)
+  const DEMO_SLOTS = { pro4: MODELS.pro4.slots, pro3: MODELS.pro3.slots };
+  MODELS.pro4.slots = []; MODELS.pro3.slots = [];
+
+  /* ---------------- page state ---------------- */
+  // Starts empty ("--"). Demo mode fills it with DEMO_STATE; live mode fills it from the bridge.
+  const DEFAULT_FEATS = { wear: true, game: false, dual: true, pnc: true, golden: false, hires: false, spatial: false };
+  const DEMO_STATE = {
+    link: "connected",
+    battery: { left: 82, right: 79, case: 64 },
+    charging: { left: false, right: false, case: true },
+    wear: { left: "In ear", right: "In ear" },
+    lid: "closed",
+    ancMode: "nc", ancDepth: "deep",
+    bassOn: true, bassWave: 2,
+  };
+  const state = {
+    model: "pro4",
+    link: "pending",
+    battery: { left: null, right: null, case: null },
+    charging: { left: false, right: false, case: false },
+    wear: { left: "Unknown", right: "Unknown" },
+    lid: null,
+    ancMode: null,
+    ancDepth: "deep",
+    bassOn: true,
+    bassWave: 0,
+    feats: { ...DEFAULT_FEATS },
+    scene: null,
+    lastUpdate: null,
+  };
+
+  /* ---------------- bridge (live / demo) ---------------- */
+  let LIVE = false;          // true once bridge.js finds the Rust bridge
+  let liveN = null;          // last normalized bridge state
+  let liveRaw = null;        // last raw BudsSnapshot
+  const live = { name: null, pid: null, mac: null, firmware: null, bitmap: null, findRing: false, linkNote: null };
+  const BR = window.HMBridge || null;
+  // page feature ids <-> bridge feature keys / ids (old OneMinus + Buds FeatureMeta table)
+  const FEAT_BRIDGE = {
+    wear: { key: "wearDetection", id: 0x04 }, game: { key: "gameMode", id: 0x06 }, dual: { key: "dualConnection", id: 0x11 },
+    pnc: { key: "personalAnc", id: 0x0C }, golden: { key: "goldenSound", id: 0x0B }, hires: { key: "hiRes", id: 0x18 },
+    spatial: { key: "spatial", id: 0x1B },
+  };
+  const BASSWAVE_FEATURE = 0x1D;
+  // Post to the bridge. Toasts the server message on success; on missing / failure toasts
+  // and calls revert() (default: re-apply the last bridge state).
+  async function act(path, body, label, revert) {
+    const r = await BR.post(path, body);
+    const undo = () => { if (revert) revert(); else if (liveN) applyLive(liveN, liveRaw); };
+    if (r.missing) { toast(`${label} isn't in the Rust bridge yet`); undo(); return false; }
+    if (!r.ok) { toast(r.message || `${label} failed`); undo(); return false; }
+    toast(r.message || `${label} sent`);
+    return true;
+  }
+  const devName = () => (LIVE && live.name) || model().name;
+  const devPid = () => (LIVE ? live.pid || "--" : model().pid);
+
+  /* ---------------- toasts ---------------- */
+  function toast(msg) {
+    const s = $("#toasts");
+    const t = el("div", { class: "toast" });
+    t.textContent = msg;
+    s.appendChild(t);
+    while (s.children.length > 3) s.firstElementChild.remove();
+    requestAnimationFrame(() => requestAnimationFrame(() => t.classList.add("show")));
+    setTimeout(() => { t.classList.remove("show"); setTimeout(() => t.remove(), 450); }, 2800);
+  }
+
+  /* ---------------- segmented switch helper ---------------- */
+  const segPlacers = [];
+  function makeSeg(host, items, onPick) {
+    const thumb = host.querySelector(".thumb");
+    items.forEach(it => {
+      const b = el("button", { type: "button", role: "radio", "aria-checked": "false", "data-id": it.id });
+      b.textContent = it.name;
+      b.addEventListener("click", () => onPick(it.id, true));
+      host.appendChild(b);
+    });
+    host.addEventListener("keydown", e => {
+      if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.key)) return;
+      const btns = $$("button:not(:disabled)", host);
+      if (!btns.length) return;
+      const i = Math.max(0, btns.findIndex(b => b.getAttribute("aria-checked") === "true"));
+      const dir = (e.key === "ArrowRight" || e.key === "ArrowDown") ? 1 : -1;
+      const nb = btns[(i + dir + btns.length) % btns.length];
+      onPick(nb.dataset.id, true);
+      nb.focus();
+      e.preventDefault();
+    });
+    const place = () => {
+      const b = host.querySelector('[aria-checked="true"]');
+      thumb.style.opacity = b ? "" : "0";
+      if (!b || !host.offsetWidth) return;
+      thumb.style.width = b.offsetWidth + "px";
+      thumb.style.height = b.offsetHeight + "px";
+      thumb.style.transform = `translate(${b.offsetLeft}px, ${b.offsetTop}px)`;
+    };
+    segPlacers.push(place);
+    return {
+      set(id) {
+        $$("button", host).forEach(b => {
+          const on = b.dataset.id === id;
+          b.setAttribute("aria-checked", on);
+          b.tabIndex = on ? 0 : -1;
+        });
+        place();
+      },
+      place,
+    };
+  }
+  const placeAllSegs = () => segPlacers.forEach(p => p());
+
+  /* ---------------- battery rings ---------------- */
+  const R = 46, C = 2 * Math.PI * R;
+  function buildRing(host, label) {
+    host.innerHTML = `
+      <svg viewBox="0 0 120 120" role="img">
+        <circle class="track" cx="60" cy="60" r="${R}" fill="none" stroke-width="7"/>
+        <circle class="bar" cx="60" cy="60" r="${R}" fill="none" stroke-width="7"
+          stroke-dasharray="${C.toFixed(2)}" stroke-dashoffset="${C.toFixed(2)}"/>
+        <text x="60" y="68" text-anchor="middle"><tspan class="pct">0</tspan><tspan class="pct-sign" dx="2">%</tspan></text>
+        <path class="bolt" d="M62 80 l-6 9 h4 l-2 7 7-10 h-4 z" transform="translate(-1,-2)"/>
+      </svg>
+      <h3>${label}</h3>
+      <span class="wear"><i></i><span class="wtxt"></span></span>`;
+  }
+  function renderRing(id, key) {
+    const host = $(id);
+    const pct = state.battery[key];
+    const known = pct != null;
+    const ch = known && state.charging[key];
+    const wear = key === "case" ? lidText() : state.wear[key];
+    host.querySelector(".bar").style.strokeDashoffset = (C * (1 - (known ? pct : 0) / 100)).toFixed(2);
+    host.querySelector(".pct").textContent = known ? pct : "--";
+    host.querySelector(".pct-sign").style.display = known ? "" : "none";
+    host.classList.toggle("charging", ch);
+    host.classList.toggle("low", known && pct <= 20 && !ch);
+    const w = host.querySelector(".wear");
+    w.classList.toggle("on", wear === "In ear" || ch);
+    w.querySelector(".wtxt").textContent = ch ? "Charging" : wear;
+    host.querySelector("svg").setAttribute("aria-label", known ? `${key} ${pct} percent, ${ch ? "charging" : wear}` : `${key} battery not reported yet`);
+  }
+  const lidText = () => (state.lid === "closed" ? "Lid closed" : state.lid === "open" ? "Lid open" : "Lid unknown");
+  buildRing($("#ringL"), "Left");
+  buildRing($("#ringC"), "Case");
+  buildRing($("#ringR"), "Right");
+  const renderRings = () => { renderRing("#ringL", "left"); renderRing("#ringC", "case"); renderRing("#ringR", "right"); };
+
+  /* ---------------- link + status ---------------- */
+  const LINK_TXT = { connected: "Connected", reconnecting: "Reconnecting", disconnected: "Disconnected", pending: "Starting" };
+  function agoText() {
+    if (!state.lastUpdate) return "waiting for data";
+    const s = Math.round((Date.now() - state.lastUpdate) / 1000);
+    return s < 2 ? "updated now" : `updated ${s}s ago`;
+  }
+  function renderLink() {
+    const L = state.link;
+    const vis = L === "pending" ? "reconnecting" : L;
+    const txt = live.linkNote || LINK_TXT[L];
+    $("#status").dataset.state = vis;
+    $("#statusText").textContent = txt;
+    $("#deviceName").textContent = devName();
+    $("#lastSeen").textContent = agoText();
+    $("#teleAgo").textContent = agoText();
+    $("#connPill").dataset.state = vis;
+    $("#connPillText").textContent = txt;
+    $("#hdrModelName").textContent = devName();
+    $("#hdrModelId").textContent = devPid();
+    $("#hbConnect").textContent = L === "disconnected" ? "Connect" : "Disconnect";
+    $(".rings").classList.toggle("stale", L === "disconnected");
+  }
+  function goReconnect(msg) {
+    state.link = "reconnecting";
+    renderLink();
+    setTimeout(() => {
+      state.link = "connected";
+      state.lastUpdate = Date.now();
+      renderLink();
+      renderTele();
+      toast(msg || `Connected to ${model().name} (mock)`);
+    }, 1400);
+  }
+  function refreshTelemetry() {
+    if (LIVE) { act("/api/refresh", {}, "Refresh", () => {}); return; }
+    if (state.link !== "connected") { toast("Not connected. Connect first (mock)"); return; }
+    state.lastUpdate = Date.now();
+    renderTele();
+    renderLink();
+    devQuery("0106", true);
+    toast("Telemetry refreshed (mock)");
+  }
+
+  /* ---------------- power & wear panel ---------------- */
+  const TROWS = [["left", "Left bud"], ["right", "Right bud"], ["case", "Case"]];
+  const WEAR_STEPS = ["In case", "Out of case", "In ear"];
+  const teleHost = $("#tele");
+  TROWS.forEach(([k, label]) => {
+    const row = el("div", { class: "trow", "data-k": k });
+    row.innerHTML = `
+      <div class="tname"><b>${label}</b><span class="tsub mono"></span></div>
+      <div class="tpct"><span class="big">0</span><span class="pc">%</span></div>
+      <div class="tbar" aria-hidden="true"><i style="width:0%"></i></div>
+      <div class="tflags"><span class="flag chg"></span>${k === "case"
+        ? `<span class="flag lidf"></span>`
+        : `<span class="wtrack" role="group" aria-label="${label} wear state">${WEAR_STEPS.map(s => `<span data-w="${s}">${s}</span>`).join("")}</span>`}</div>`;
+    teleHost.appendChild(row);
+  });
+  function renderTele() {
+    TROWS.forEach(([k]) => {
+      const row = teleHost.querySelector(`[data-k="${k}"]`);
+      const pct = state.battery[k], known = pct != null, ch = known && state.charging[k];
+      row.querySelector(".big").textContent = known ? pct : "--";
+      row.querySelector(".pc").style.display = known ? "" : "none";
+      const bar = row.querySelector(".tbar i");
+      bar.style.width = (known ? pct : 0) + "%";
+      bar.classList.toggle("ch", ch);
+      const f = row.querySelector(".chg");
+      f.textContent = !known ? "Not reported" : ch ? "Charging" : "Not charging";
+      f.classList.toggle("on", ch);
+      if (k === "case") {
+        const lid = lidText();
+        row.querySelector(".tsub").textContent = lid;
+        row.querySelector(".lidf").textContent = lid;
+      } else {
+        row.querySelector(".tsub").textContent = state.wear[k];
+        row.querySelectorAll(".wtrack span").forEach(s => {
+          const cur = s.dataset.w === state.wear[k];
+          s.classList.toggle("cur", cur);
+          if (cur) s.setAttribute("aria-current", "true"); else s.removeAttribute("aria-current");
+        });
+      }
+    });
+    const lidPart = state.lid ? ` with the lid ${state.lid}` : "";
+    $("#caseNote").textContent = state.battery.case == null
+      ? (LIVE ? "The case hasn't reported its battery yet. Open the lid near the buds to wake it." : "")
+      : LIVE
+        ? `Case is ${state.charging.case ? "charging" : "on battery"}${lidPart}.${state.caseStale ? " Last known level, the case is not reporting right now." : ""}`
+        : state.charging.case
+          ? `Case is charging with the lid ${state.lid}. Both buds are out and report over the link while in your ears.`
+          : `Case is on battery with the lid ${state.lid}.`;
+    $("#hwMac").textContent = LIVE ? live.mac || "--" : (state.link === "pending" ? "--" : "XX:XX:XX:3A:9F:12");
+    $("#fwVer").textContent = LIVE ? live.firmware || "--" : (state.link === "pending" ? "--" : "11.2.4.1");
+    renderRings();
+    renderDevMeta();
+  }
+
+  /* ---------------- noise control ---------------- */
+  const MODES = [
+    { id: "nc", name: "Noise cancellation" },
+    { id: "off", name: "Off" },
+    { id: "transparency", name: "Transparency" },
+  ];
+  const DEPTHS = [
+    { id: "auto", name: "Auto / Smart", amp: .3, bars: 2, desc: "Strength follows the noise around you, from a cafe to a train." },
+    { id: "deep", name: "Deep", amp: .12, bars: 4, desc: "The strongest cancellation, for flights, trains and loud rooms." },
+    { id: "moderate", name: "Moderate", amp: .28, bars: 3, desc: "Good for a busy street or an open-plan floor." },
+    { id: "mild", name: "Mild", amp: .45, bars: 2, desc: "Takes the edge off a quiet office or a fan." },
+  ];
+  const modeSeg = makeSeg($("#modeSeg"), MODES, setMode);
+  const depthSeg = makeSeg($("#depthSeg"), DEPTHS, setDepth);
+  const depthBars = $("#ancDepth");
+  for (let i = 0; i < 4; i++) depthBars.appendChild(el("i"));
+  let calmAmp = 1, calmTarget = .12;
+
+  function renderAnc() {
+    const d = DEPTHS.find(x => x.id === state.ancDepth) || DEPTHS[1];
+    const nc = state.ancMode === "nc";
+    let desc, amp, bars, label;
+    if (!state.ancMode) {
+      desc = "<strong>Not reported yet.</strong> Noise control shows here once the buds report it.";
+      amp = 1; bars = 0; label = "--";
+    } else if (nc) {
+      desc = `<strong>Noise cancellation, ${d.name}.</strong> ${d.desc}`;
+      amp = d.amp; bars = d.bars; label = d.name;
+    } else if (state.ancMode === "off") {
+      desc = "<strong>Off.</strong> Nothing is filtered. The room sounds exactly like the room.";
+      amp = 1; bars = 0; label = "Off";
+    } else {
+      desc = "<strong>Transparency.</strong> Outside sound is passed through, so you can hear voices and announcements.";
+      amp = .85; bars = 0; label = "Transparency";
+    }
+    $("#ancDesc").innerHTML = desc;
+    $("#calmMode").textContent = label;
+    depthBars.querySelectorAll("i").forEach((bar, i) => {
+      bar.style.height = (10 + i * 7) + "px";
+      bar.style.opacity = i < bars ? 1 : .15;
+    });
+    calmTarget = amp;
+    $("#depthRow").classList.toggle("off", !nc);
+    $("#depthHint").hidden = nc;
+    $$("#depthSeg button").forEach(b => { b.disabled = !nc; });
+    depthSeg.place();
+  }
+  function setMode(id, user) {
+    state.ancMode = id;
+    modeSeg.set(id);
+    renderAnc();
+    if (user && LIVE) { act("/api/anc", { mode: BR.ANC.toBridge(id, state.ancDepth) }, "Noise control"); return; }
+    if (user) toast(`Noise control → ${MODES.find(m => m.id === id).name} (mock)`);
+  }
+  function setDepth(id, user) {
+    if (user && LIVE && state.ancMode !== "nc") return;
+    state.ancDepth = id;
+    depthSeg.set(id);
+    renderAnc();
+    if (user && LIVE) { act("/api/anc", { mode: BR.ANC.toBridge("nc", id) }, "ANC depth"); return; }
+    if (user) toast(`ANC depth → ${DEPTHS.find(d => d.id === id).name} (mock)`);
+  }
+  addEventListener("resize", placeAllSegs);
+  if (document.fonts) document.fonts.ready.then(placeAllSegs);
+
+  // touch & hold cycle checkboxes, at least two always selected
+  const CYCLE = [["nc", "Noise cancellation"], ["transparency", "Transparency"], ["off", "Off"]];
+  const TICK = `<svg viewBox="0 0 10 10"><path d="M1.5 5.2l2.3 2.3L8.5 2.6"/></svg>`;
+  CYCLE.forEach(([id, name]) => {
+    const lab = el("label", { class: "chk" });
+    lab.innerHTML = `<input type="checkbox" data-cyc="${id}" checked><span class="box" aria-hidden="true">${TICK}</span>${name}`;
+    const input = lab.querySelector("input");
+    input.addEventListener("change", () => {
+      const on = $$("#cycle input:checked");
+      if (on.length < 2) {
+        input.checked = true;
+        toast("Touch & hold needs at least two modes");
+        return;
+      }
+      if (LIVE) {
+        act("/api/anc-hold", { modes: on.map(i => (i.dataset.cyc === "nc" ? "anc" : i.dataset.cyc)) }, "Touch & hold cycle",
+          () => { input.checked = !input.checked; });
+        return;
+      }
+      toast(`Hold cycle → ${on.map(i => CYCLE.find(c => c[0] === i.dataset.cyc)[1]).join(" / ")} (mock)`);
+    });
+    $("#cycle").appendChild(lab);
+  });
+
+  $("#fitBtn").addEventListener("click", async () => {
+    const r = $("#fitResult"), b = $("#fitBtn");
+    if (LIVE) {
+      if (state.link !== "connected") { toast("Connect the buds to run a fit test"); return; }
+      const before = r.textContent;
+      b.disabled = true;
+      r.textContent = "Listening… keep both buds in your ears.";
+      // the result arrives with the next bridge state (fitTestSummary), see applyLive()
+      await act("/api/fit-test", { on: true }, "Fit test", () => { r.textContent = before; });
+      b.disabled = false;
+      return;
+    }
+    if (state.link !== "connected") { toast("Connect the buds to run a fit test (mock)"); return; }
+    b.disabled = true;
+    r.textContent = "Listening…";
+    const pick = () => (Math.random() < .7 ? "good seal" : "try a larger tip");
+    setTimeout(() => {
+      r.textContent = `Left: ${pick()} · Right: ${pick()}`;
+      b.disabled = false;
+      toast("Fit test finished (mock)");
+    }, 1800);
+  });
+
+  // calm line: a slow sum of sines, amplitude follows ANC
+  const calmLine = $("#calmLine"), calmGhost = $("#calmGhost");
+  const t0 = performance.now();
+  function calmPath(amp, phase, freqMul) {
+    let d = "";
+    for (let x = 0; x <= 1000; x += 8) {
+      const y = 32 + amp * 24 * (
+        Math.sin(x * .012 * freqMul + phase) * .6 +
+        Math.sin(x * .031 * freqMul - phase * 1.7) * .3 +
+        Math.sin(x * .07 + phase * 2.3) * .1 * amp);
+      d += (x ? "L" : "M") + x + " " + y.toFixed(1);
+    }
+    return d;
+  }
+  function calmFrame(now) {
+    calmAmp += (calmTarget - calmAmp) * (reduceMotion ? 1 : .04);
+    const p = reduceMotion ? 0 : (now - t0) / 1000;
+    calmLine.setAttribute("d", calmPath(calmAmp, p * .9, 1));
+    calmGhost.setAttribute("d", calmPath(1, p * .6 + 1.3, .8));
+    if (!reduceMotion) requestAnimationFrame(calmFrame);
+  }
+
+  /* ---------------- EQ studio ---------------- */
+  const MIN = -6, MAX = 6;
+  const W = 640, H = 260, PADL = 36, PADR = 18, PADT = 20, PADB = 34;
+  const fMin = Math.log10(22), fMax = Math.log10(22000);
+  const xOf = f => PADL + (Math.log10(f) - fMin) / (fMax - fMin) * (W - PADL - PADR);
+  const yOf = g => PADT + (MAX - g) / (MAX - MIN) * (H - PADT - PADB);
+  const gOf = y => Math.max(MIN, Math.min(MAX, Math.round(MAX - (y - PADT) / (H - PADT - PADB) * (MAX - MIN))));
+  const fmtF = f => (f >= 1000 ? (f / 1000) + "k" : String(f));
+  const BASS_SHAPE = { 31: .34, 62: .28, 125: .16, 250: .07, 500: .02 };
+  const SRC6 = [62, 250, 1000, 4000, 8000, 16000];
+  const QUICK = [
+    { name: "Flat Reference", gains: [0, 0, 0, 0, 0, 0] },
+    { name: "Work Focus", gains: [-2, 0, 2, 3, 1, -1] },
+    { name: "V-Shape Punch", gains: [4, 2, -1, 1, 3, 4] },
+    { name: "Vocal & Calls", gains: [-3, -1, 3, 4, 2, 0] },
+    { name: "Late Night Warm", gains: [2, 3, 1, -1, -2, -3] },
+  ];
+  // log-frequency interpolation between band layouts (6 -> 10 and back)
+  function resample(gains, from, to) {
+    const lf = from.map(f => Math.log2(f));
+    return to.map(f => {
+      const x = Math.log2(f);
+      if (x <= lf[0]) return gains[0];
+      if (x >= lf[lf.length - 1]) return gains[gains.length - 1];
+      for (let i = 0; i < lf.length - 1; i++) {
+        if (x <= lf[i + 1]) {
+          const t = (x - lf[i]) / (lf[i + 1] - lf[i]);
+          return Math.round(gains[i] + (gains[i + 1] - gains[i]) * t);
+        }
+      }
+      return 0;
+    });
+  }
+
+  const eq = { active: "balanced", sel: null, edit: z(10), dirty: false };
+  let FREQS = MODELS.pro4.freqs, handles = [], shown = z(10), animId;
+  const list = $("#presetList");
+
+  function smoothPath(pts) {
+    // Catmull-Rom -> cubic Bezier
+    let d = `M${pts[0][0]} ${pts[0][1]}`;
+    for (let i = 0; i < pts.length - 1; i++) {
+      const p0 = pts[i - 1] || pts[i], p1 = pts[i], p2 = pts[i + 1], p3 = pts[i + 2] || p2;
+      const c1x = p1[0] + (p2[0] - p0[0]) / 6, c1y = p1[1] + (p2[1] - p0[1]) / 6;
+      const c2x = p2[0] - (p3[0] - p1[0]) / 6, c2y = p2[1] - (p3[1] - p1[1]) / 6;
+      d += ` C${c1x.toFixed(1)} ${c1y.toFixed(1)} ${c2x.toFixed(1)} ${c2y.toFixed(1)} ${p2[0].toFixed(1)} ${p2[1].toFixed(1)}`;
+    }
+    return d;
+  }
+
+  function buildEqChrome() {
+    FREQS = model().freqs;
+    const grid = $("#eqGrid"), axis = $("#eqAxis"), hg = $("#eqHandles"), bg = $("#bandGrid");
+    grid.innerHTML = ""; axis.innerHTML = ""; hg.innerHTML = ""; bg.innerHTML = "";
+    [-6, -3, 0, 3, 6].forEach(g => {
+      grid.appendChild(el("line", { x1: PADL, x2: W - PADR, y1: yOf(g), y2: yOf(g), class: g === 0 ? "zero" : "" }, true));
+      const t = el("text", { x: PADL - 8, y: yOf(g) + 4, "text-anchor": "end" }, true);
+      t.textContent = sign(g);
+      axis.appendChild(t);
+    });
+    FREQS.forEach(f => {
+      grid.appendChild(el("line", { x1: xOf(f), x2: xOf(f), y1: PADT, y2: H - PADB }, true));
+      const t = el("text", { x: xOf(f), y: H - 12, "text-anchor": "middle" }, true);
+      t.textContent = fmtF(f);
+      axis.appendChild(t);
+    });
+    handles = FREQS.map((f, i) => {
+      const label = f >= 1000 ? f / 1000 + " kHz" : f + " Hz";
+      const g = el("g", { class: "handle", tabindex: "0", role: "slider", "aria-valuemin": MIN, "aria-valuemax": MAX, "aria-label": `${label} gain` }, true);
+      g.appendChild(el("circle", { class: "hit", r: 18 }, true));
+      g.appendChild(el("circle", { class: "dot", r: 6 }, true));
+      const lab = el("text", { class: "gain", "text-anchor": "middle", y: -14 }, true);
+      g.appendChild(lab);
+      hg.appendChild(g);
+      g.addEventListener("pointerdown", e => {
+        g.setPointerCapture(e.pointerId);
+        g.classList.add("drag");
+        const svg = $("#eqSvg");
+        const move = ev => {
+          const pt = svg.createSVGPoint(); pt.x = ev.clientX; pt.y = ev.clientY;
+          const loc = pt.matrixTransform(svg.getScreenCTM().inverse());
+          editBand(i, gOf(loc.y));
+        };
+        move(e);
+        g.addEventListener("pointermove", move);
+        g.addEventListener("pointerup", () => { g.classList.remove("drag"); g.removeEventListener("pointermove", move); }, { once: true });
+      });
+      g.addEventListener("keydown", e => {
+        if (e.key === "ArrowUp" || e.key === "ArrowRight") { editBand(i, Math.min(MAX, eq.edit[i] + 1)); e.preventDefault(); }
+        if (e.key === "ArrowDown" || e.key === "ArrowLeft") { editBand(i, Math.max(MIN, eq.edit[i] - 1)); e.preventDefault(); }
+      });
+      // per-band slider
+      const row = el("label", { class: "band" });
+      row.innerHTML = `<span>${fmtF(f)}${f < 1000 ? " Hz" : "Hz"}</span><input type="range" min="${MIN}" max="${MAX}" step="1" value="0" aria-label="${label} gain"><output>0</output>`;
+      const input = row.querySelector("input");
+      input.addEventListener("input", () => editBand(i, +input.value));
+      bg.appendChild(row);
+      return { g, lab, input, out: row.querySelector("output") };
+    });
+    $("#eqBands").textContent = `${FREQS.length} bands · -6 to +6 dB`;
+    shown = z(FREQS.length);
+  }
+
+  function syncSliders() {
+    handles.forEach(({ input, out }, i) => {
+      const v = eq.edit[i];
+      input.value = v;
+      out.textContent = sign(v);
+      input.style.setProperty("--fill", ((v - MIN) / (MAX - MIN) * 100) + "%");
+    });
+  }
+  function target() {
+    return eq.edit.map((g, i) => g + (state.bassOn ? state.bassWave * (BASS_SHAPE[FREQS[i]] || 0) : 0));
+  }
+  function draw() {
+    const pts = FREQS.map((f, i) => [xOf(f), yOf(Math.max(MIN - 1, Math.min(MAX + 1, shown[i])))]);
+    const full = [[PADL, pts[0][1]], ...pts, [W - PADR, pts[pts.length - 1][1]]];
+    const d = smoothPath(full);
+    $("#eqCurve").setAttribute("d", d);
+    $("#eqArea").setAttribute("d", `${d} L${W - PADR} ${H - PADB} L${PADL} ${H - PADB} Z`);
+    handles.forEach(({ g, lab }, i) => {
+      g.setAttribute("transform", `translate(${pts[i][0].toFixed(1)},${pts[i][1].toFixed(1)})`);
+      const v = eq.edit[i];
+      lab.textContent = sign(v) + " dB";
+      g.setAttribute("aria-valuenow", v);
+      g.setAttribute("aria-valuetext", sign(v) + " dB");
+    });
+  }
+  // rAF interpolation: the curve morphs between presets
+  function animateTo() {
+    cancelAnimationFrame(animId);
+    const tg = target();
+    const step = () => {
+      let done = true;
+      shown = shown.map((v, i) => {
+        const nv = v + (tg[i] - v) * .14;
+        if (Math.abs(tg[i] - nv) > .01) done = false;
+        return nv;
+      });
+      if (done || reduceMotion) shown = [...tg];
+      draw();
+      if (!done && !reduceMotion) animId = requestAnimationFrame(step);
+    };
+    step();
+  }
+  function editBand(i, gain) {
+    if (eq.edit[i] === gain) return;
+    eq.edit[i] = gain;
+    markEdited();
+    cancelAnimationFrame(animId);
+    shown = target();
+    draw();
+    syncSliders();
+  }
+  function markEdited() {
+    if (model().presets.some(p => p.id === eq.active)) eq.active = "draft";
+    eq.dirty = true;
+    state.scene = null;
+    renderEqMeta();
+    renderScenes();
+  }
+  function presetBtn(p, kind) {
+    const b = el("button", { type: "button", class: "preset", "aria-pressed": String(eq.active === p.id), "data-id": p.id });
+    const tag = kind === "slot" ? (eq.sel === p.id && eq.dirty ? "edited" : "slot") : "preset";
+    b.innerHTML = `<span>${esc(p.name)}</span><small>${tag}</small>`;
+    b.addEventListener("click", () => selectPreset(p.id, true));
+    return b;
+  }
+  function renderEqMeta() {
+    const m = model();
+    list.innerHTML = "";
+    const g1 = el("div", { class: "grp" }); g1.textContent = "Built-in"; list.appendChild(g1);
+    m.presets.forEach(p => list.appendChild(presetBtn(p, "preset")));
+    const g2 = el("div", { class: "grp" });
+    g2.innerHTML = `<span>On the buds</span><span class="count">${m.slots.length} / 3</span>`;
+    list.appendChild(g2);
+    m.slots.forEach(s => list.appendChild(presetBtn(s, "slot")));
+    const nb = el("button", { type: "button", class: "preset new" });
+    nb.textContent = "+ New slot";
+    nb.disabled = m.slots.length >= 3;
+    nb.title = nb.disabled ? "All 3 slots are used. Delete one first." : "Create a slot from the current curve";
+    nb.addEventListener("click", newSlot);
+    list.appendChild(nb);
+
+    $("#slotCount").textContent = `${m.slots.length} / 3`;
+    $("#slotDel").disabled = !eq.sel;
+    $("#slotSave").disabled = !eq.sel && m.slots.length >= 3;
+    const p = m.presets.find(x => x.id === eq.active);
+    const s = m.slots.find(x => x.id === eq.sel);
+    let note;
+    if (p) note = p.note;
+    else if (!eq.active && !eq.dirty) note = LIVE ? "The buds haven't reported their active EQ yet." : "";
+    else if (s) note = `“${s.name}” is stored on the buds.` + (eq.dirty ? " Unsaved changes: Save & activate to keep them." : " Drag a point to edit it.");
+    else note = "Unsaved curve. Name it and save it to a free slot on the buds.";
+    $("#eqNote").textContent = note;
+  }
+  function selectPreset(id, user) {
+    const m = model();
+    const p = m.presets.find(x => x.id === id), s = m.slots.find(x => x.id === id);
+    const src = p || s;
+    if (!src) return;
+    eq.active = id;
+    eq.sel = s ? id : null;
+    eq.edit = [...src.gains];
+    eq.dirty = false;
+    $("#slotName").value = s ? s.name : "";
+    if (user) state.scene = null;
+    renderEqMeta();
+    syncSliders();
+    animateTo();
+    if (user && LIVE) {
+      renderScenes();
+      if (p) act("/api/eq/preset", { id: p.bid }, "EQ preset");
+      else act("/api/eq/custom", { action: "save", id: s.bid, name: s.name, gains: [...s.gains] }, "Custom EQ");
+      return;
+    }
+    if (user) { renderScenes(); toast(`EQ → ${src.name} (mock)`); }
+  }
+  // live: create a new on-bud slot, or overwrite an existing one, from the editor curve
+  function liveSaveSlot(slot, name) {
+    const body = slot
+      ? { action: "save", id: slot.bid, name: name || slot.name, gains: [...eq.edit] }
+      : { action: "create", id: 0, name, gains: [...eq.edit] };
+    act("/api/eq/custom", body, "Custom EQ").then(ok => { if (ok) eq.dirty = false; });
+  }
+  function loadCurve(gains, from, label) {
+    eq.edit = resample(gains, from, FREQS);
+    markEdited();
+    syncSliders();
+    animateTo();
+    if (label) toast(`${label} loaded into the editor`);
+  }
+  function newSlot() {
+    const m = model();
+    if (m.slots.length >= 3) return;
+    const name = $("#slotName").value.trim() && !eq.sel ? $("#slotName").value.trim() : `Custom ${m.slots.length + 1}`;
+    if (LIVE) { liveSaveSlot(null, name); return; }
+    const s = { id: "s" + Date.now(), name, gains: [...eq.edit] };
+    m.slots.push(s);
+    eq.active = s.id; eq.sel = s.id; eq.dirty = false;
+    $("#slotName").value = s.name;
+    renderEqMeta();
+    toast(`Created slot “${s.name}” on buds (mock)`);
+  }
+  $("#slotSave").addEventListener("click", () => {
+    const m = model();
+    const name = $("#slotName").value.trim();
+    let s = m.slots.find(x => x.id === eq.sel);
+    if (LIVE) {
+      if (!s && m.slots.length >= 3) { toast("All 3 slots are used. Pick a slot to overwrite, or delete one."); return; }
+      liveSaveSlot(s || null, name || (s ? s.name : `Custom ${m.slots.length + 1}`));
+      return;
+    }
+    if (s) {
+      s.gains = [...eq.edit];
+      if (name) s.name = name;
+    } else if (m.slots.length < 3) {
+      s = { id: "s" + Date.now(), name: name || `Custom ${m.slots.length + 1}`, gains: [...eq.edit] };
+      m.slots.push(s);
+    } else {
+      toast("All 3 slots are used. Pick a slot to overwrite, or delete one.");
+      return;
+    }
+    eq.active = s.id; eq.sel = s.id; eq.dirty = false;
+    $("#slotName").value = s.name;
+    renderEqMeta();
+    toast(`Saved “${s.name}” and activated it on buds (mock)`);
+  });
+  $("#slotFlat").addEventListener("click", () => {
+    eq.edit = z(FREQS.length);
+    markEdited();
+    syncSliders();
+    animateTo();
+  });
+  $("#slotDel").addEventListener("click", () => {
+    const m = model();
+    const i = m.slots.findIndex(x => x.id === eq.sel);
+    if (i < 0) return;
+    if (LIVE) {
+      const s = m.slots[i];
+      act("/api/eq/custom", { action: "delete", id: s.bid, name: s.name, gains: [...s.gains] }, "Delete custom EQ")
+        .then(ok => { if (ok) { eq.dirty = false; eq.sel = null; } });
+      return;
+    }
+    const [gone] = m.slots.splice(i, 1);
+    toast(`Deleted “${gone.name}” from buds (mock)`);
+    selectPreset("balanced", false);
+  });
+  $("#slotName").addEventListener("input", () => {
+    const s = model().slots.find(x => x.id === eq.sel);
+    if (!s) return;
+    s.name = $("#slotName").value.trim() || s.name;
+    renderEqMeta();
+  });
+  $("#slotName").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); $("#slotSave").click(); } });
+  QUICK.forEach(q => {
+    const b = el("button", { type: "button", class: "chip" });
+    b.textContent = q.name;
+    b.addEventListener("click", () => loadCurve(q.gains, SRC6, q.name));
+    $("#quickCurves").appendChild(b);
+  });
+
+  // BassWave
+  const bass = $("#bassWave"), bassOut = $("#bassOut"), bassOn = $("#bassOn");
+  function paintBass() {
+    bass.value = state.bassWave;
+    bassOn.checked = state.bassOn;
+    bass.disabled = !state.bassOn;
+    $("#bassRow").classList.toggle("off", !state.bassOn);
+    bassOut.textContent = state.bassOn ? sign(state.bassWave) : "Off";
+    bass.style.setProperty("--fill", ((state.bassWave + 10) / 20 * 100) + "%");
+  }
+  bass.addEventListener("input", () => { state.bassWave = +bass.value; state.scene = null; paintBass(); animateTo(); });
+  bass.addEventListener("change", () => {
+    renderScenes();
+    if (LIVE) { act("/api/basswave", { level: state.bassWave }, "BassWave"); return; }
+    toast(`BassWave → ${sign(state.bassWave)} (mock)`);
+  });
+  bassOn.addEventListener("change", () => {
+    state.bassOn = bassOn.checked; state.scene = null;
+    paintBass(); animateTo(); renderScenes();
+    if (LIVE) { act("/api/feature", { id: BASSWAVE_FEATURE, on: state.bassOn }, "BassWave switch"); return; }
+    toast(`BassWave ${state.bassOn ? "on" : "off"} (mock)`);
+  });
+
+  /* ---------------- gestures ---------------- */
+  const GOPTS = {
+    single: ["None", "Play / Pause"],
+    double: ["None", "Play / Pause", "Previous track", "Next track", "Voice assistant", "Game mode"],
+    triple: ["None", "Previous track", "Next track", "Voice assistant", "Game mode"],
+    long: ["None", "Volume up", "Volume down"],
+  };
+  const GESTURES = [
+    { id: "single", act: 1, name: "Single tap", hint: "One light tap", left: "Play / Pause", right: "Play / Pause" },
+    { id: "double", act: 2, name: "Double tap", hint: "Two quick taps", left: "Previous track", right: "Next track" },
+    { id: "triple", act: 3, name: "Triple tap", hint: "Three quick taps", left: "Voice assistant", right: "Game mode" },
+    { id: "hold", act: 4, name: "Touch & hold", hint: "Hold about a second", fixed: true },
+    { id: "long", act: 6, name: "Long hold (3s)", hint: "Keep holding for three seconds", left: "Volume down", right: "Volume up" },
+  ];
+  // gesture action label <-> bridge func code; dev 1 = left bud, 2 = right bud
+  const GFUNC = { "None": 0x00, "Play / Pause": 0x01, "Voice assistant": 0x03, "Previous track": 0x05, "Next track": 0x06, "Volume up": 0x0B, "Volume down": 0x0C, "Game mode": 0x11 };
+  const gestSelects = [];
+  const UNKNOWN_OPT = "--";
+  function renderGestures(bindings) {
+    gestSelects.forEach(({ s, g, dev }) => {
+      const b = (bindings || []).find(x => x.dev === dev && x.act === g.act && x.button !== 6);
+      const label = b ? Object.keys(GFUNC).find(k => GFUNC[k] === b.func) : null;
+      let unk = s.querySelector(`option[value="${UNKNOWN_OPT}"]`);
+      if (label && GOPTS[g.id].includes(label)) {
+        if (unk) unk.remove();
+        s.value = label;
+      } else {
+        if (!unk) { unk = el("option", { value: UNKNOWN_OPT }); unk.textContent = b ? "Other" : "--"; s.prepend(unk); }
+        s.value = UNKNOWN_OPT;
+      }
+      s.dataset.prev = s.value;
+    });
+  }
+  GESTURES.forEach(g => {
+    const tr = el("tr");
+    const hint = g.fixed ? `${g.hint}. Modes are set in <a href="#noise">04 Noise control</a>.` : g.hint;
+    tr.innerHTML = `<td>${g.name}<span class="hint">${hint}</span></td>`;
+    ["left", "right"].forEach(side => {
+      const td = el("td", { "data-side": side === "left" ? "Left bud" : "Right bud" });
+      if (g.fixed) {
+        td.innerHTML = `<span class="fixed">Noise control cycle <small>fixed</small></span>`;
+      } else {
+        const s = el("select", { "aria-label": `${g.name}, ${side} bud` });
+        GOPTS[g.id].forEach(a => { const o = el("option"); o.textContent = a; if (a === g[side]) o.selected = true; s.appendChild(o); });
+        const dev = side === "left" ? 1 : 2;
+        s.dataset.prev = s.value;
+        gestSelects.push({ s, g, dev });
+        s.addEventListener("change", () => {
+          if (LIVE) {
+            if (s.value === UNKNOWN_OPT) return;
+            const prev = s.dataset.prev;
+            act("/api/gestures", { dev, act: g.act, func: GFUNC[s.value] }, "Touch controls", () => { s.value = prev; })
+              .then(ok => { if (ok) s.dataset.prev = s.value; });
+            return;
+          }
+          toast(`${side === "left" ? "Left" : "Right"} ${g.name.toLowerCase()} → ${s.value} (mock)`);
+        });
+        td.appendChild(s);
+      }
+      tr.appendChild(td);
+    });
+    $("#gestBody").appendChild(tr);
+  });
+
+  /* ---------------- features ---------------- */
+  const FEATS = [
+    { id: "wear", t: "In-ear wear detection", d: "Pause when a bud comes out, resume when it goes back in." },
+    { id: "game", t: "Game mode (low latency)", d: "Shorter audio delay for games and video. Shortcut G." },
+    { id: "dual", t: "Dual connection", d: "Stay connected to two devices at once. You choose which two." },
+    { id: "pnc", t: "Personalized noise cancellation", d: "Tunes cancellation to the shape of your ears." },
+    { id: "golden", t: "Golden Sound", d: "Adapts the sound to a short hearing check." },
+    { id: "hires", t: "Hi-Res audio mode", d: "Higher bitrate when the source supports it.", note: "Uses more battery, and some hosts turn dual connection off while it is on." },
+    { id: "spatial", t: "3D spatial audio", d: "A wider stage for films and games.", note: "Works best with stereo or surround sources and may add a little delay." },
+  ];
+  FEATS.forEach(f => {
+    const lab = el("label", { class: "feat" });
+    lab.innerHTML = `<input type="checkbox" id="feat-${f.id}"><span class="sw toggle-sw"></span>
+      <span><b>${f.t}${f.note ? ` <span class="nbadge" title="${esc(f.note)}">Note</span>` : ""}</b>
+      <span class="d">${f.d}</span>${f.note ? `<span class="note-line">${f.note}</span>` : ""}</span>`;
+    lab.querySelector(".sw").classList.add("sw");
+    const input = lab.querySelector("input");
+    input.addEventListener("change", () => {
+      setFeat(f.id, input.checked, false);
+      state.scene = null;
+      renderScenes();
+      if (LIVE) {
+        const on = input.checked;
+        act("/api/feature", { id: FEAT_BRIDGE[f.id].id, on }, f.t, () => setFeat(f.id, !on));
+        return;
+      }
+      toast(`${f.t} ${input.checked ? "on" : "off"} (mock)`);
+    });
+    $("#feats").appendChild(lab);
+  });
+  // the .feat label reuses the toggle switch look
+  $$("#feats .feat").forEach(l => l.classList.add("toggle"));
+  function setFeat(id, val, render = true) {
+    const prev = state.feats[id];
+    state.feats[id] = val;
+    const input = $(`#feat-${id}`);
+    if (input) input.checked = val;
+    if (id === "dual" && prev !== val) onDualChanged();
+    if (render) renderScenes();
+  }
+
+  /* ---------------- paired devices ---------------- */
+  const ICONS = {
+    pc: `<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>`,
+    phone: `<svg viewBox="0 0 24 24"><rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 18.5h2"/></svg>`,
+    tablet: `<svg viewBox="0 0 24 24"><rect x="4.5" y="3" width="15" height="18" rx="2.5"/><path d="M11 18h2"/></svg>`,
+    laptop: `<svg viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="10" rx="1.5"/><path d="M2.5 19h19l-2-4h-15z"/></svg>`,
+    tv: `<svg viewBox="0 0 24 24"><rect x="2.5" y="5" width="19" height="12" rx="2"/><path d="M9 21h6M8 2.5l4 2.5 4-2.5"/></svg>`,
+  };
+  const hosts = [
+    { id: "pc", name: "This PC", kind: "pc", mac: "XX:XX:XX:5C:21:0A", connected: true, self: true },
+    { id: "phone", name: "Phone", kind: "phone", mac: "XX:XX:XX:B7:44:E1", connected: true },
+    { id: "tablet", name: "Tablet", kind: "tablet", mac: "XX:XX:XX:19:6D:3F", connected: false },
+    { id: "laptop", name: "Work laptop", kind: "laptop", mac: "XX:XX:XX:E2:08:7B", connected: false },
+    { id: "tv", name: "Living room TV", kind: "tv", mac: "XX:XX:XX:4A:C3:90", connected: false },
+  ];
+  let audioHost = "pc", chooserFor = null;
+  const maxConn = () => (state.feats.dual ? 2 : 1);
+
+  const hostKind = name => {
+    const n = String(name || "").toLowerCase();
+    if (/tv|television/.test(n)) return "tv";
+    if (/tab|ipad|pad\b/.test(n)) return "tablet";
+    if (/laptop|book|notebook/.test(n)) return "laptop";
+    if (/pc|desktop|windows/.test(n)) return "pc";
+    return "phone";
+  };
+  // live: the buds' own paired-device list (n.hosts); actions go to /api/dual/connect
+  function renderHostsLive() {
+    const box = $("#hosts");
+    box.innerHTML = "";
+    const list = (liveN && liveN.hosts) || [];
+    const conn = list.filter(h => h.connected);
+    $("#hostSummary").textContent = list.length ? `${conn.length} connected · ${list.length} remembered` : "";
+    if (!list.length) {
+      const p = el("p", { class: "live-empty" });
+      p.textContent = state.link === "connected" ? "Waiting for the paired device list from the buds." : "Connect the buds to see the devices they remember.";
+      box.appendChild(p);
+    }
+    list.forEach(h => {
+      const row = el("div", { class: "host" + (h.connected ? "" : " standby") });
+      const nm = h.name || h.mac || "Unknown device";
+      row.innerHTML = `<span class="ico" aria-hidden="true">${ICONS[h.thisHost ? "pc" : hostKind(nm)]}</span>
+        <div><b>${esc(nm)}${h.thisHost ? ' <span class="tag self">This PC</span>' : ""}</b>
+        <span class="meta">${esc(h.mac || "--")} · ${h.connected ? "Connected" : "Remembered"}</span></div>
+        <span class="tag ${h.connected ? "on" : ""}">${h.connected ? "Connected" : "Standby"}</span>`;
+      const acts = el("div", { class: "acts" });
+      const wantConnect = !h.connected && h.canConnect;
+      const wantDisc = h.connected && h.canDisconnect && !h.thisHost;
+      if (wantConnect || wantDisc) {
+        const b = el("button", { type: "button", class: "btn sm" + (wantDisc ? " ghost" : "") });
+        b.textContent = wantDisc ? "Disconnect" : "Connect";
+        b.addEventListener("click", () => {
+          b.disabled = true;
+          act("/api/dual/connect", { mac: h.rawMac, connect: wantConnect }, wantConnect ? "Connect device" : "Disconnect device")
+            .then(() => { b.disabled = false; });
+        });
+        acts.appendChild(b);
+      }
+      if (acts.children.length) row.appendChild(acts);
+      box.appendChild(row);
+    });
+    $("#hostNote").textContent = list.length && !list.some(h => h.canConnect || h.canDisconnect)
+      ? `${devName()} reports its paired devices, but switching between them isn't available here. State only.`
+      : "This PC can't be disconnected from inside the app.";
+  }
+  function renderHosts(focusSel) {
+    if (LIVE) { renderHostsLive(); return; }
+    const box = $("#hosts");
+    box.innerHTML = "";
+    const sw = model().switching;
+    const conn = hosts.filter(h => h.connected);
+    $("#hostSummary").textContent = `${conn.length} of ${maxConn()} connected`;
+    hosts.forEach(h => {
+      const row = el("div", { class: "host" + (h.connected ? "" : " standby") });
+      const playing = h.connected && audioHost === h.id;
+      row.innerHTML = `<span class="ico" aria-hidden="true">${ICONS[h.kind]}</span>
+        <div><b>${h.name}${h.self ? ' <span class="tag self">This PC</span>' : ""}</b>
+        <span class="meta">${h.mac} · ${playing ? '<span class="playing">Playing audio</span>' : h.connected ? "Connected, idle" : "Remembered"}</span></div>
+        <span class="tag ${h.connected ? "on" : ""}">${h.connected ? "Connected" : "Standby"}</span>`;
+      if (sw) {
+        const acts = el("div", { class: "acts" });
+        if (h.connected) {
+          if (!playing) {
+            const b = el("button", { type: "button", class: "btn sm" });
+            b.textContent = "Move audio here";
+            b.addEventListener("click", () => { audioHost = h.id; renderHosts(); toast(`Audio moved to ${h.name} (mock)`); });
+            acts.appendChild(b);
+          }
+          if (!h.self) {
+            const b = el("button", { type: "button", class: "btn sm ghost", "data-disc": h.id });
+            b.textContent = "Disconnect";
+            b.addEventListener("click", () => disconnectHost(h));
+            acts.appendChild(b);
+          }
+        } else {
+          const b = el("button", { type: "button", class: "btn sm", "data-connect": h.id });
+          b.textContent = "Connect";
+          const blocked = !state.feats.dual && conn.length >= 1 && conn.every(c => c.self);
+          if (blocked) { b.disabled = true; b.title = "Dual connection is off and This PC stays connected."; }
+          b.addEventListener("click", () => connectHost(h));
+          acts.appendChild(b);
+        }
+        if (acts.children.length) row.appendChild(acts);
+      }
+      if (chooserFor === h.id) {
+        const ch = el("div", { class: "chooser", role: "group", "aria-label": "Disconnect which one?" });
+        ch.innerHTML = `<p><b>Disconnect which one?</b> Two devices are already connected. Pick one to swap for ${h.name}.</p>`;
+        const chips = el("div", { class: "chips" });
+        conn.forEach(c => {
+          const b = el("button", { type: "button", class: "chip", "data-drop": c.id });
+          b.textContent = c.self ? `${c.name} (stays connected)` : c.name;
+          if (c.self) { b.disabled = true; b.title = "This PC can't be disconnected from inside the app."; }
+          b.addEventListener("click", () => swapHost(c, h));
+          chips.appendChild(b);
+        });
+        const cancel = el("button", { type: "button", class: "chip", "data-cancel": "1" });
+        cancel.textContent = "Cancel";
+        cancel.addEventListener("click", () => { chooserFor = null; renderHosts(`[data-connect="${h.id}"]`); });
+        chips.appendChild(cancel);
+        ch.appendChild(chips);
+        row.appendChild(ch);
+      }
+      box.appendChild(row);
+    });
+    $("#hostNote").textContent = !sw
+      ? `${model().name} reports its paired devices, but switching between them isn't supported here. State only.`
+      : state.feats.dual
+        ? "Dual connection is on: up to two devices at once. This PC can't be disconnected from inside the app."
+        : "Dual connection is off: only one device is connected, and that's This PC.";
+    if (focusSel) { const f = $(focusSel, box); if (f && !f.disabled) f.focus(); }
+  }
+  function connectHost(h) {
+    const conn = hosts.filter(x => x.connected);
+    if (conn.length < maxConn()) {
+      h.connected = true;
+      renderHosts();
+      toast(`Connected ${h.name} (mock)`);
+      return;
+    }
+    if (!state.feats.dual) {
+      const other = conn[0];
+      if (other.self) { toast("Dual connection is off. Turn it on to add a second device."); return; }
+      swapHost(other, h);
+      return;
+    }
+    chooserFor = h.id;
+    renderHosts(".chooser .chip:not(:disabled)");
+  }
+  function swapHost(drop, add) {
+    if (drop.self) return;
+    drop.connected = false;
+    add.connected = true;
+    if (audioHost === drop.id) audioHost = hosts.find(x => x.self && x.connected) ? "pc" : add.id;
+    chooserFor = null;
+    renderHosts();
+    toast(`Disconnected ${drop.name}, connected ${add.name} (mock)`);
+  }
+  function disconnectHost(h) {
+    if (h.self) return;
+    h.connected = false;
+    if (audioHost === h.id) audioHost = "pc";
+    renderHosts();
+    toast(`Disconnected ${h.name} (mock)`);
+  }
+  function onDualChanged() {
+    chooserFor = null;
+    if (LIVE) { renderHosts(); return; } // the buds report the real host list
+    if (!state.feats.dual) {
+      const extra = hosts.filter(x => x.connected && !x.self);
+      extra.forEach(x => { x.connected = false; });
+      if (!hosts.find(x => x.id === audioHost && x.connected)) audioHost = "pc";
+      if (extra.length) toast(`Dual connection off, ${extra.map(x => x.name).join(", ")} disconnected (mock)`);
+    }
+    renderHosts();
+  }
+
+  // find buds (live: the bridge has one on/off chime for both buds, /api/find)
+  let findSide = null;
+  function renderFind() {
+    $$(".find-btn").forEach(b => {
+      const on = live.findRing && (findSide ? b.dataset.side === findSide : b.dataset.side === "left");
+      b.classList.toggle("ringing", on);
+      b.textContent = on ? "Stop chime" : b.dataset.label;
+    });
+  }
+  $$(".find-btn").forEach(b => {
+    let timer;
+    const label = b.textContent;
+    b.dataset.label = label;
+    const stop = () => { clearTimeout(timer); b.classList.remove("ringing"); b.textContent = label; };
+    b.addEventListener("click", () => {
+      if (LIVE) {
+        const on = !live.findRing;
+        findSide = b.dataset.side;
+        live.findRing = on;
+        renderFind();
+        act("/api/find", { on }, "Find buds", () => { live.findRing = !on; renderFind(); });
+        return;
+      }
+      if (b.classList.contains("ringing")) { stop(); return; }
+      $$(".find-btn.ringing").forEach(o => o.click());
+      b.classList.add("ringing");
+      b.textContent = "Stop chime";
+      toast(`Chiming ${b.dataset.side} bud (mock)`);
+      timer = setTimeout(stop, 8000);
+    });
+  });
+
+  /* ---------------- ear splitter ---------------- */
+  const DEMO_APPS = [
+    { id: "edge", name: "Edge (YouTube)", proc: "msedge.exe", active: true, route: "both", vol: 90 },
+    { id: "chrome", name: "Chrome", proc: "chrome.exe", active: false, route: "both", vol: 100 },
+    { id: "spotify", name: "Spotify", proc: "Spotify.exe", active: true, route: "left", vol: 70 },
+    { id: "scrcpy", name: "scrcpy (phone audio)", proc: "scrcpy.exe", active: true, route: "right", vol: 100 },
+    { id: "discord", name: "Discord", proc: "Discord.exe", active: false, route: "both", vol: 85 },
+  ];
+  let APPS = [];             // demo: DEMO_APPS; live: sessions from /api/audio/sessions
+  let splitEmpty = "";       // live: honest empty-state text when there is nothing to show
+  let splitEndpoint = null;  // live: output device name reported by the audio bridge
+  const LANES = [["left", "Left ear"], ["both", "Both"], ["right", "Right ear"]];
+  const ROUTE_NAME = { left: "Left ear", both: "Both ears", right: "Right ear" };
+  LANES.forEach(([id, name]) => {
+    const lane = el("div", { class: "lane", "data-lane": id });
+    lane.innerHTML = `<h4>${name}<span></span></h4><div class="apps"></div>`;
+    $("#lanes").appendChild(lane);
+  });
+  function buildSessions() {
+    const box = $("#sessions");
+    box.innerHTML = "";
+    if (!APPS.length && splitEmpty) {
+      const p = el("p", { class: "live-empty" });
+      p.textContent = splitEmpty;
+      box.appendChild(p);
+    }
+    APPS.forEach(a => {
+      const row = el("div", { class: "sess", "data-app": a.id });
+      row.innerHTML = `<span class="av" aria-hidden="true">${esc((a.name[0] || "?").toUpperCase())}</span>
+        <div><b>${esc(a.name)}</b><span class="meta"><span class="st"></span><span>${esc(a.proc)}</span><span class="lvl" aria-hidden="true"><i></i><i></i><i></i></span></span></div>
+        <span class="vol"></span>
+        <div class="lrs" role="group" aria-label="${esc(a.name)} ear"></div>`;
+      const seg = row.querySelector(".lrs");
+      [["left", "Left"], ["both", "Both"], ["right", "Right"]].forEach(([id, n]) => {
+        const b = el("button", { type: "button", "data-r": id });
+        b.textContent = n;
+        b.addEventListener("click", () => {
+          if (a.route === id) return;
+          if (LIVE) {
+            const prev = a.route;
+            a.route = id;
+            renderSplit();
+            act("/api/audio/split", { key: a.id, pid: a.pid, processName: a.proc, mode: id }, "Ear Splitter",
+              () => { a.route = prev; renderSplit(); })
+              .then(ok => { if (ok) loadSessions(true); });
+            return;
+          }
+          a.route = id;
+          renderSplit();
+          toast(`${a.name} → ${ROUTE_NAME[id]} (mock)`);
+        });
+        seg.appendChild(b);
+      });
+      box.appendChild(row);
+    });
+  }
+  function renderSplit() {
+    $("#endpoint").textContent = LIVE
+      ? `Output · ${splitEndpoint || devName()}`
+      : `Output · ${model().name} · Stereo`;
+    LANES.forEach(([id]) => {
+      const lane = $(`[data-lane="${id}"]`);
+      const apps = APPS.filter(a => a.route === id);
+      lane.querySelector("h4 span").textContent = `${apps.length} app${apps.length === 1 ? "" : "s"}`;
+      lane.querySelector(".apps").innerHTML = apps.length
+        ? apps.map(a => `<div class="app ${a.active ? "live" : "idle"}"><i></i><span>${esc(a.name)}</span></div>`).join("")
+        : `<span class="muted" style="font-size:12.5px">No apps</span>`;
+    });
+    APPS.forEach(a => {
+      const row = $(`[data-app="${CSS.escape(a.id)}"]`);
+      if (!row) return;
+      row.classList.toggle("live", a.active);
+      const st = row.querySelector(".st");
+      st.textContent = a.active ? "Active" : "Inactive";
+      st.classList.toggle("on", a.active);
+      const l = a.lv != null ? a.lv : a.route === "right" ? 0 : a.vol, r = a.rv != null ? a.rv : a.route === "left" ? 0 : a.vol;
+      row.querySelector(".vol").textContent = `L ${l}% · R ${r}%`;
+      $$(".lrs button", row).forEach(b => b.setAttribute("aria-pressed", String(b.dataset.r === a.route)));
+    });
+    $("#spReset").disabled = LIVE && !APPS.length;
+  }
+  const SPLIT_MISSING = "Ear Splitter needs the audio bridge, not in the Rust bridge yet.";
+  // live: GET /api/audio/sessions -> { supported, error, deviceName, sessions:[{ key, processId, processName,
+  //   displayTitle, state, channelMode, leftVolume, rightVolume }] }  (shape from the previous UI)
+  async function loadSessions(quiet) {
+    const resp = await BR.get("/api/audio/sessions");
+    if (!resp) {
+      APPS = []; splitEmpty = SPLIT_MISSING; splitEndpoint = null;
+    } else if (resp.supported === false) {
+      APPS = []; splitEmpty = resp.error || "The Windows audio session mixer is unavailable."; splitEndpoint = resp.deviceName || null;
+    } else {
+      splitEndpoint = resp.deviceName || null;
+      APPS = (resp.sessions || []).map(x => ({
+        id: String(x.key), pid: x.processId, proc: x.processName || "", name: x.displayTitle || x.processName || "App",
+        active: x.state === "Active", route: ["left", "right", "both"].includes(x.channelMode) ? x.channelMode : "both",
+        lv: Math.round((x.leftVolume ?? 1) * 100), rv: Math.round((x.rightVolume ?? 1) * 100),
+      }));
+      splitEmpty = APPS.length ? "" : "No apps are playing audio yet. Start playing something, then Refresh apps.";
+    }
+    buildSessions();
+    renderSplit();
+    if (!quiet) toast(resp ? `Found ${APPS.length} audio session${APPS.length === 1 ? "" : "s"}` : "Ear Splitter isn't in the Rust bridge yet");
+  }
+  $("#spRefresh").addEventListener("click", () => {
+    if (LIVE) { loadSessions(false); return; }
+    APPS.forEach(a => { if (a.id === "chrome" || a.id === "discord") a.active = Math.random() < .5; });
+    renderSplit();
+    toast(`Found ${APPS.length} audio sessions, ${APPS.filter(a => a.active).length} active (mock)`);
+  });
+  $("#spReset").addEventListener("click", () => {
+    if (LIVE) {
+      act("/api/audio/reset", {}, "Ear Splitter reset", () => {}).then(ok => { if (ok) loadSessions(true); });
+      return;
+    }
+    APPS.forEach(a => { a.route = "both"; });
+    renderSplit();
+    toast("All apps reset to stereo (mock)");
+  });
+
+  /* ---------------- scenes ---------------- */
+  const scenes = [
+    { id: "deep", name: "Deep Work", anc: ["nc", "deep"], eq: { kind: "preset", id: "balanced" }, bass: 0, feats: { wear: true } },
+    { id: "calls", name: "Calls / Awareness", anc: ["transparency"], eq: { kind: "preset", id: "serenade" }, bass: -2, feats: { dual: true } },
+    { id: "bass", name: "Bass Studio", anc: ["nc", "auto"], eq: { kind: "preset", id: "bass" }, bass: 4, feats: {} },
+    { id: "game", name: "Low Latency Gaming", anc: ["off"], eq: { kind: "preset", id: "balanced" }, bass: 2, feats: { game: true } },
+  ];
+  const FEAT_SHORT = { wear: "Wear detection", game: "Game mode", dual: "Dual connection", pnc: "Personal ANC", golden: "Golden Sound", hires: "Hi-Res", spatial: "Spatial" };
+  // Serenade exists on 4 Pro, Clear Vocals on 3 Pro: map between them
+  function resolvePreset(id) {
+    const m = model();
+    if (m.presets.some(p => p.id === id)) return id;
+    if (id === "serenade") return "vocals";
+    if (id === "vocals") return "serenade";
+    return "balanced";
+  }
+  function ancLabel(a) {
+    if (a[0] === "nc") return "ANC " + DEPTHS.find(d => d.id === a[1]).name.split(" ")[0];
+    return a[0] === "off" ? "ANC Off" : "Transparency";
+  }
+  function eqLabel(e) {
+    if (e.kind === "preset") { const id = resolvePreset(e.id); return model().presets.find(p => p.id === id).name; }
+    return e.label || "Custom curve";
+  }
+  function sceneSummary(s) {
+    const parts = [ancLabel(s.anc), eqLabel(s.eq), s.bassOn === false ? "BassWave off" : "BassWave " + sign(s.bass)];
+    Object.entries(s.feats).forEach(([k, v]) => { if (!s.custom || v !== DEFAULT_FEATS[k]) parts.push(`${FEAT_SHORT[k]} ${v ? "on" : "off"}`); });
+    return parts.join(" · ");
+  }
+  function renderScenes() {
+    const box = $("#sceneList");
+    box.innerHTML = "";
+    scenes.forEach(s => {
+      const card = el("div", { class: "scene" + (state.scene === s.id ? " on" : "") });
+      card.innerHTML = `${s.custom ? '<span class="tagc">Saved scene</span>' : ""}<h3>${esc(s.name)}</h3><span class="sum">${esc(sceneSummary(s))}</span>`;
+      const row = el("div", { class: "row" });
+      const ap = el("button", { type: "button", class: "btn sm" + (state.scene === s.id ? " primary" : ""), "aria-pressed": String(state.scene === s.id) });
+      ap.textContent = state.scene === s.id ? "Applied" : "Apply";
+      ap.addEventListener("click", () => applyScene(s));
+      row.appendChild(ap);
+      if (s.custom) {
+        const del = el("button", { type: "button", class: "btn sm ghost danger", "aria-label": `Delete scene ${s.name}` });
+        del.textContent = "Delete";
+        del.addEventListener("click", () => {
+          scenes.splice(scenes.indexOf(s), 1);
+          if (state.scene === s.id) state.scene = null;
+          renderScenes();
+          $("#sceneAdd").focus();
+          toast(`Deleted scene “${s.name}”`);
+        });
+        row.appendChild(del);
+      }
+      card.appendChild(row);
+      box.appendChild(card);
+    });
+  }
+  function applyScene(s) {
+    setMode(s.anc[0], false);
+    if (s.anc[0] === "nc") setDepth(s.anc[1], false);
+    const m = model();
+    if (s.eq.kind === "preset") selectPreset(resolvePreset(s.eq.id), false);
+    else if (s.eq.kind === "slot" && m.slots.some(x => x.id === s.eq.id)) selectPreset(s.eq.id, false);
+    else {
+      eq.active = "draft"; eq.sel = null; eq.dirty = true;
+      eq.edit = resample(s.eq.gains, s.eq.freqs, FREQS);
+      $("#slotName").value = "";
+      renderEqMeta(); syncSliders();
+    }
+    state.bassWave = s.bass;
+    state.bassOn = s.bassOn !== false;
+    paintBass();
+    animateTo();
+    Object.entries(s.feats).forEach(([k, v]) => setFeat(k, v, false));
+    state.scene = s.id;
+    renderScenes();
+    if (LIVE) { applySceneLive(s); return; }
+    toast(`Scene “${s.name}” applied (mock)`);
+  }
+  // live: ANC -> EQ -> BassWave -> features, one request at a time
+  async function applySceneLive(s) {
+    if (state.link !== "connected") { toast("Connect the buds before applying a scene"); if (liveN) applyLive(liveN, liveRaw); return; }
+    const m = model();
+    const steps = [["/api/anc", { mode: BR.ANC.toBridge(s.anc[0], s.anc[1]) }, "Noise control"]];
+    if (s.eq.kind === "preset") {
+      const p = m.presets.find(x => x.id === resolvePreset(s.eq.id));
+      if (p) steps.push(["/api/eq/preset", { id: p.bid }, "EQ preset"]);
+    } else if (s.eq.kind === "slot") {
+      const slot = m.slots.find(x => x.id === s.eq.id);
+      if (slot) steps.push(["/api/eq/custom", { action: "save", id: slot.bid, name: slot.name, gains: [...slot.gains] }, "Custom EQ"]);
+    } // a free-drawn curve stays in the editor; save it to a slot to send it
+    steps.push(["/api/basswave", { level: s.bass }, "BassWave"]);
+    steps.push(["/api/feature", { id: BASSWAVE_FEATURE, on: s.bassOn !== false }, "BassWave switch"]);
+    Object.entries(s.feats).forEach(([k, v]) => { if (FEAT_BRIDGE[k]) steps.push(["/api/feature", { id: FEAT_BRIDGE[k].id, on: v }, FEAT_SHORT[k]]); });
+    const missing = [], failed = [];
+    for (const [path, body, label] of steps) {
+      const r = await BR.post(path, body);
+      if (r.missing) missing.push(label);
+      else if (!r.ok) failed.push(`${label}: ${r.message || "failed"}`);
+    }
+    if (failed.length) toast(`Scene “${s.name}”: ${failed[0]}`);
+    else if (missing.length) toast(`Scene “${s.name}” applied. Not in the Rust bridge yet: ${[...new Set(missing)].join(", ")}`);
+    else toast(`Scene “${s.name}” applied`);
+    // the bridge pushes the real state; re-sync so anything it refused snaps back
+    if ((failed.length || missing.length) && liveN) { const keep = state.scene; applyLive(liveN, liveRaw); state.scene = keep; renderScenes(); }
+  }
+  function showSceneForm(show) {
+    $("#sceneForm").hidden = !show;
+    $("#sceneAdd").hidden = show;
+    if (show) { $("#sceneName").value = ""; $("#sceneName").focus(); } else $("#sceneAdd").focus();
+  }
+  $("#sceneAdd").addEventListener("click", () => showSceneForm(true));
+  $("#sceneCancel").addEventListener("click", () => showSceneForm(false));
+  $("#sceneForm").addEventListener("submit", e => {
+    e.preventDefault();
+    const m = model();
+    const name = $("#sceneName").value.trim() || `Scene ${scenes.filter(x => x.custom).length + 1}`;
+    const p = m.presets.find(x => x.id === eq.active);
+    const slot = m.slots.find(x => x.id === eq.active);
+    const eqRef = p && !eq.dirty ? { kind: "preset", id: p.id }
+      : slot && !eq.dirty ? { kind: "slot", id: slot.id, label: slot.name, gains: [...eq.edit], freqs: [...FREQS] }
+      : { kind: "gains", label: "Custom curve", gains: [...eq.edit], freqs: [...FREQS] };
+    const s = {
+      id: "u" + Date.now(), name, custom: true,
+      anc: state.ancMode === "nc" ? ["nc", state.ancDepth] : [state.ancMode || "off"],
+      eq: eqRef, bass: state.bassWave, bassOn: state.bassOn, feats: { ...state.feats },
+    };
+    scenes.push(s);
+    state.scene = s.id;
+    renderScenes();
+    showSceneForm(false);
+    toast(`Saved scene “${name}”`);
+  });
+
+  /* ---------------- developer dock ---------------- */
+  const logBox = $("#devLog");
+  const hex2 = n => n.toString(16).toUpperCase().padStart(2, "0");
+  const bytes = s => s.replace(/^0x/, "").match(/../g).join(" ");
+  const WEAR_CODE = { "In ear": "01", "Out of case": "02", "In case": "00" };
+  let seq = 0, logPaused = false;
+  function stamp() {
+    const d = new Date();
+    return d.toTimeString().slice(0, 8) + "." + String(d.getMilliseconds()).padStart(3, "0");
+  }
+  function frame(cmd, payload) {
+    const pay = payload ? payload.trim().split(/\s+/).filter(Boolean).map(b => b.toUpperCase()) : [];
+    seq = (seq + 1) & 255;
+    return ["AA", hex2(pay.length + 4), "00", cmd.slice(0, 2).toUpperCase(), cmd.slice(2, 4).toUpperCase(), hex2(seq), ...pay].join(" ");
+  }
+  const respCmd = cmd => hex2(parseInt(cmd.slice(0, 2), 16) | 0x80) + cmd.slice(2, 4).toUpperCase();
+  function logLine(dir, hex, note, ts, cmd) {
+    const atBottom = logBox.scrollHeight - logBox.scrollTop - logBox.clientHeight < 30;
+    const ln = el("div", { class: "ln " + dir });
+    ln.innerHTML = `<span class="ts">${esc(ts || stamp())}</span><span class="dir">${esc(dir)}</span><span>${cmd ? `<span class="cmd">${esc(cmd)}</span>` : ""}<span class="hex">${esc(hex)}</span>${note ? ` <span class="nt">${esc(note)}</span>` : ""}</span>`;
+    logBox.appendChild(ln);
+    while (logBox.children.length > 160) logBox.firstElementChild.remove();
+    if (atBottom) logBox.scrollTop = logBox.scrollHeight;
+  }
+  const QUERIES = [
+    { cmd: "0100", name: "Bitmap", rx: () => [bytes(model().bitmap), "capability bitmap"] },
+    { cmd: "0103", name: "ProductID", rx: () => [bytes(model().pid), "product id " + model().pid] },
+    { cmd: "0105", name: "Firmware", rx: () => [[..."11.2.4.1"].map(c => hex2(c.charCodeAt(0))).join(" "), "buds firmware 11.2.4.1 (read-only)"] },
+    { cmd: "0106", name: "Battery", rx: () => [[state.battery.left, state.battery.right, state.battery.case].map(hex2).join(" ") + " 00 00 01", `L${state.battery.left} R${state.battery.right} C${state.battery.case}`] },
+    { cmd: "0109", name: "Wear", rx: () => [rawWear().split(" / ").join(" "), "wear L/R/C"] },
+    { cmd: "010C", name: "ANC", rx: () => [{ nc: "01", off: "00", transparency: "02" }[state.ancMode] + " " + { auto: "04", deep: "03", moderate: "02", mild: "01" }[state.ancDepth], "noise control"] },
+    { cmd: "0108", name: "Gestures", rx: () => ["0A 01 01 02 03 04 00 05 05 06 07", "gesture map"] },
+    { cmd: "0112", name: "Devices", rx: () => [hex2(hosts.length) + " " + hex2(hosts.filter(h => h.connected).length) + " 01", `${hosts.length} paired, ${hosts.filter(h => h.connected).length} connected`] },
+  ];
+  function rawWear() {
+    if (LIVE) {
+      const w = (liveRaw && liveRaw.wear) || {};
+      const h = v => (v == null ? "--" : hex2(v));
+      return `${h(w.left)} / ${h(w.right)} / ${h(w.case)}`;
+    }
+    if (state.link === "pending") return "-- / -- / --";
+    return `${WEAR_CODE[state.wear.left] || "--"} / ${WEAR_CODE[state.wear.right] || "--"} / ${state.lid === "closed" ? "03" : "04"}`;
+  }
+  // live packets from the bridge (WebSocket "packet" + the snapshot backlog), deduped by id
+  const seenPackets = new Set();
+  function logPacket(p) {
+    if (!p) return;
+    if (p.id != null) {
+      if (seenPackets.has(p.id)) return;
+      if (seenPackets.size > 2000) seenPackets.delete(seenPackets.values().next().value);
+      seenPackets.add(p.id);
+    }
+    if (logPaused) return; // paused packets are dropped, not replayed later
+    logLine(String(p.dir || "RX").toUpperCase(), p.hex || "", p.summary || "", p.timestamp, p.command);
+  }
+  function devQuery(cmd, quiet) {
+    if (LIVE) {
+      if (quiet) return;
+      const name = (QUERIES.find(x => x.cmd === cmd) || {}).name || "Query";
+      act("/api/raw", { cmd, payloadHex: "" }, `Query ${cmd} ${name}`, () => {});
+      return;
+    }
+    const q = QUERIES.find(x => x.cmd === cmd);
+    if (!q) return;
+    if (quiet && logPaused) return;
+    logLine("TX", frame(q.cmd, ""), q.name);
+    setTimeout(() => { const [pay, note] = q.rx(); logLine("RX", frame(respCmd(q.cmd), pay), note); }, 90 + Math.random() * 120);
+  }
+  QUERIES.forEach(q => {
+    const b = el("button", { type: "button", class: "btn" });
+    b.textContent = `${q.cmd} ${q.name}`;
+    b.addEventListener("click", () => devQuery(q.cmd, false));
+    $("#quickQ").appendChild(b);
+  });
+  function renderDevMeta() {
+    const pending = !LIVE && state.link === "pending";
+    $("#devPid").textContent = pending ? "--" : devPid();
+    $("#devBitmap").textContent = LIVE ? live.bitmap || "--" : pending ? "--" : model().bitmap;
+    $("#devWear").textContent = rawWear();
+    $("#devTransport").textContent = LIVE ? "RFCOMM · Rust bridge" : pending ? "RFCOMM" : "RFCOMM · demo data";
+  }
+  $("#rawForm").addEventListener("submit", e => {
+    e.preventDefault();
+    const cmd = $("#rawCmd").value.trim().replace(/^0x/i, "");
+    const pay = $("#rawPay").value.trim();
+    const msg = $("#rawMsg");
+    msg.classList.remove("err");
+    if (!/^[0-9a-fA-F]{4}$/.test(cmd)) { msg.textContent = "Command must be 4 hex digits, e.g. 0106."; msg.classList.add("err"); return; }
+    if (pay && !/^([0-9a-fA-F]{2})(\s*[0-9a-fA-F]{2})*$/.test(pay)) { msg.textContent = "Payload must be hex bytes, e.g. 01 02."; msg.classList.add("err"); return; }
+    if (cmd.startsWith("03")) {
+      msg.textContent = `Firmware/OTA commands are blocked. ${cmd.toUpperCase()} was not sent.`;
+      msg.classList.add("err");
+      logLine("ERR", frame(cmd, pay.replace(/(..)(?=.)/g, "$1 ").replace(/\s+/g, " ")), "blocked: 03xx firmware/OTA");
+      return;
+    }
+    const spaced = pay.replace(/\s+/g, "").replace(/(..)(?!$)/g, "$1 ");
+    if (LIVE) {
+      msg.textContent = `Sending ${cmd.toUpperCase()}…`;
+      BR.post("/api/raw", { cmd: cmd.toUpperCase(), payloadHex: spaced }).then(r => {
+        msg.classList.toggle("err", !r.ok);
+        msg.textContent = r.missing ? "Raw frames aren't in the Rust bridge yet." : r.ok ? (r.message || `Sent ${cmd.toUpperCase()}.`) : (r.message || "Send failed.");
+        toast(r.missing ? "Raw frames aren't in the Rust bridge yet" : r.message || (r.ok ? `Raw frame ${cmd.toUpperCase()} sent` : "Raw frame failed"));
+      });
+      return;
+    }
+    logLine("TX", frame(cmd, spaced), "raw frame");
+    setTimeout(() => logLine("RX", frame(respCmd(cmd), "00"), "ack"), 140);
+    msg.textContent = `Sent ${cmd.toUpperCase()} (mock).`;
+    toast(`Raw frame ${cmd.toUpperCase()} sent (mock)`);
+  });
+  $("#logPause").addEventListener("change", e => { logPaused = e.target.checked; });
+  $("#logClear").addEventListener("click", () => { logBox.innerHTML = ""; });
+  function setDock(open) {
+    $("#dock").classList.toggle("open", open);
+    $("#dockHandle").setAttribute("aria-expanded", String(open));
+    $("#dockBody").inert = !open;
+    if (open) $("#dockClose").focus(); else $("#dockHandle").focus();
+  }
+  $("#dockBody").inert = true;
+  $("#dockHandle").addEventListener("click", () => setDock(!$("#dock").classList.contains("open")));
+  $("#dockClose").addEventListener("click", () => setDock(false));
+
+  /* ---------------- customize drawer + prefs ---------------- */
+  const ACCENTS = [
+    { id: "sea", name: "Sea glass", light: ["#13645A", "#1E8576", "#CFE6DE"], dark: ["#4FB3A2", "#6CC7B6", "#17332E"] },
+    { id: "harbor", name: "Harbor", light: ["#25587E", "#2F6E9C", "#D3E2EE"], dark: ["#6FA8D6", "#8BBDE3", "#16283A"] },
+    { id: "moss", name: "Moss", light: ["#4C6A2A", "#5E8235", "#DDE8CF"], dark: ["#9BC06A", "#B0D083", "#1F2D17"] },
+    { id: "heather", name: "Heather", light: ["#5E4A7E", "#735C96", "#E2DCEC"], dark: ["#B19BD6", "#C3B1E2", "#262036"] },
+    { id: "clay", name: "Clay", light: ["#94502F", "#AD633E", "#F0DDD2"], dark: ["#E09A72", "#EAB08E", "#35221A"] },
+  ];
+  const SECTIONS = [["scenes", "Scenes"], ["power", "Power & wear"], ["noise", "Noise control"], ["sound", "EQ studio"], ["controls", "Touch controls"], ["connection", "Features & devices"], ["splitter", "Ear Splitter"]];
+  const DEFAULT_PREFS = { theme: "light", accent: "sea", density: "comfortable", clean: false, cursor: false, hidden: [] };
+  const prefs = Object.assign({}, DEFAULT_PREFS, store.get("prefs", {}));
+  if (!Array.isArray(prefs.hidden)) prefs.hidden = [];
+  const rgbOf = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)).join(" ");
+
+  const themeSeg = makeSeg($("#dTheme"), [{ id: "light", name: "Light" }, { id: "dark", name: "Dark" }], id => { prefs.theme = id; applyPrefs(); });
+  const uiSeg = makeSeg($("#dUi"), [{ id: "full", name: "Full studio" }, { id: "clean", name: "Clean UI" }], id => { prefs.clean = id === "clean"; applyPrefs(); });
+  const densitySeg = makeSeg($("#dDensity"), [{ id: "comfortable", name: "Comfortable" }, { id: "compact", name: "Compact" }], id => { prefs.density = id; applyPrefs(); });
+  ACCENTS.forEach(a => {
+    const b = el("button", { type: "button", class: "sw-btn", "data-id": a.id, "aria-label": a.name, title: a.name });
+    b.addEventListener("click", () => { prefs.accent = a.id; applyPrefs(); });
+    $("#dAccent").appendChild(b);
+  });
+  SECTIONS.forEach(([id, name]) => {
+    const lab = el("label", { class: "toggle" });
+    lab.innerHTML = `<input type="checkbox" data-sec="${id}"><span class="sw"></span>${name}`;
+    lab.querySelector("input").addEventListener("change", e => {
+      prefs.hidden = prefs.hidden.filter(x => x !== id);
+      if (!e.target.checked) prefs.hidden.push(id);
+      applyPrefs();
+    });
+    $("#dSections").appendChild(lab);
+  });
+  $("#dCursor").addEventListener("change", e => { prefs.cursor = e.target.checked; applyPrefs(); });
+
+  function cursorUri(color) {
+    const svg = `<svg xmlns='http://www.w3.org/2000/svg' width='28' height='28' viewBox='0 0 28 28'><circle cx='14' cy='14' r='10' fill='rgba(255,255,255,.55)' stroke='${color}' stroke-width='1.6'/><path d='M6.5 14 q1.9 -4.2 3.8 0 t3.8 0 t3.8 0 t3.8 0' fill='none' stroke='${color}' stroke-width='1.6' stroke-linecap='round'/></svg>`;
+    return `url("data:image/svg+xml,${encodeURIComponent(svg)}") 14 14, auto`;
+  }
+  function applyPrefs() {
+    root.dataset.theme = prefs.theme;
+    root.dataset.density = prefs.density;
+    const a = ACCENTS.find(x => x.id === prefs.accent) || ACCENTS[0];
+    const v = a[prefs.theme === "dark" ? "dark" : "light"];
+    root.style.setProperty("--sea", v[0]);
+    root.style.setProperty("--sea-2", v[1]);
+    root.style.setProperty("--sea-soft", v[2]);
+    root.style.setProperty("--sea-rgb", rgbOf(v[0]));
+    root.style.setProperty("--cur", cursorUri(v[0]));
+    document.body.classList.toggle("clean", prefs.clean);
+    document.body.classList.toggle("cursor", prefs.cursor);
+    SECTIONS.forEach(([id]) => { $("#" + id).hidden = prefs.hidden.includes(id); });
+    // drawer + header controls mirror the prefs
+    themeSeg.set(prefs.theme);
+    uiSeg.set(prefs.clean ? "clean" : "full");
+    densitySeg.set(prefs.density);
+    $("#dCursor").checked = prefs.cursor;
+    $$("#dAccent .sw-btn").forEach(b => {
+      const ac = ACCENTS.find(x => x.id === b.dataset.id);
+      b.style.setProperty("--c", ac[prefs.theme === "dark" ? "dark" : "light"][0]);
+      b.setAttribute("aria-pressed", String(b.dataset.id === prefs.accent));
+    });
+    $$("#dSections input").forEach(i => { i.checked = !prefs.hidden.includes(i.dataset.sec); });
+    $("#hbClean").setAttribute("aria-pressed", String(prefs.clean));
+    $("#hbTheme").setAttribute("aria-pressed", String(prefs.theme === "dark"));
+    $("#hbTheme").textContent = prefs.theme === "dark" ? "Light" : "Dark";
+    $("#hbTheme").setAttribute("aria-label", prefs.theme === "dark" ? "Switch to light mode" : "Switch to dark mode");
+    store.set("prefs", prefs);
+    requestAnimationFrame(() => { placeAllSegs(); measureTop(); });
+  }
+
+  let drawerOpen = false, drawerReturn = null;
+  function openDrawer() {
+    drawerOpen = true;
+    drawerReturn = document.activeElement;
+    const d = $("#drawer");
+    d.inert = false;
+    d.classList.add("open");
+    $("#scrim").classList.add("on");
+    $("#hbCustom").setAttribute("aria-expanded", "true");
+    if (LIVE) loadTargets(); else $("#dTarget").value = state.model;
+    requestAnimationFrame(placeAllSegs);
+    setTimeout(() => $("#drawerClose").focus(), 60);
+  }
+  function closeDrawer() {
+    drawerOpen = false;
+    const d = $("#drawer");
+    d.classList.remove("open");
+    d.inert = true;
+    $("#scrim").classList.remove("on");
+    $("#hbCustom").setAttribute("aria-expanded", "false");
+    (drawerReturn && drawerReturn.focus ? drawerReturn : $("#hbCustom")).focus();
+  }
+  $("#hbCustom").addEventListener("click", openDrawer);
+  $("#drawerClose").addEventListener("click", closeDrawer);
+  $("#scrim").addEventListener("click", closeDrawer);
+
+  // live: POST /api/update/check -> { currentVersion, latestVersion, updateAvailable, releaseUrl, error }
+  async function checkUpdatesLive() {
+    const out = $("#dCheckOut"), b = $("#dCheck");
+    b.disabled = true;
+    out.textContent = "Checking for desktop app updates…";
+    let up = null, missing = false;
+    try {
+      const r = await fetch("/api/update/check", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+      if (r.status === 404 || r.status === 405) missing = true;
+      else up = await r.json().catch(() => null);
+    } catch (e) { up = { error: "Update check unavailable offline." }; }
+    b.disabled = false;
+    if (missing) {
+      out.textContent = "The update check isn't in the Rust bridge yet. Buds firmware is not updated here.";
+      toast("Update check isn't in the Rust bridge yet");
+      return;
+    }
+    if (!up) { out.textContent = "Update check failed."; toast("Update check failed"); return; }
+    if (up.updateAvailable && up.latestVersion) {
+      out.textContent = `Hello Melody v${up.latestVersion} is available. You're on v${up.currentVersion || "0.1.0"}.`;
+      $("#bnUpdate p").innerHTML = `<b>Hello Melody v${esc(up.latestVersion)} is available</b> <span class="muted">· desktop app update</span>`;
+      $("#bnNotes").hidden = true;
+      $("#bnNotesList").hidden = true;
+      $("#bnUpdate").hidden = false;
+      measureTop();
+      toast(`Update available: v${up.latestVersion}`);
+    } else if (up.error) {
+      out.textContent = up.error;
+      toast(up.error);
+    } else {
+      out.textContent = `You're on the latest version${up.currentVersion ? ` (v${up.currentVersion})` : ""}.`;
+      toast("Hello Melody is up to date");
+    }
+  }
+  $("#dCheck").addEventListener("click", () => {
+    if (LIVE) { checkUpdatesLive(); return; }
+    const out = $("#dCheckOut"), b = $("#dCheck");
+    b.disabled = true;
+    out.textContent = "Checking for desktop app updates…";
+    setTimeout(() => {
+      b.disabled = false;
+      out.textContent = "Hello Melody v0.2.0 is available. You're on v0.1.0.";
+      $("#bnUpdate").hidden = false;
+      measureTop();
+      toast("Update check finished (mock)");
+    }, 1200);
+  });
+
+  // live: the target list is the PC's paired Bluetooth devices (GET /api/devices)
+  async function loadTargets() {
+    const sel = $("#dTarget"), note = $("#dTargetNote");
+    const prev = sel.value;
+    const list = await BR.devices();
+    sel.innerHTML = "";
+    const devs = list.filter(d => d.mac || d.address);
+    if (!devs.length) {
+      const o = el("option", { value: "" }); o.textContent = "No paired buds found"; sel.appendChild(o);
+      $("#dTargetGo").disabled = true;
+      note.textContent = "Pair the buds with Windows first, then reopen Customize.";
+      return;
+    }
+    devs.forEach(d => {
+      const mac = d.mac || d.address;
+      const o = el("option", { value: mac });
+      o.textContent = `${String(d.name || "Bluetooth device").replace(/^OnePlus\s+/i, "")} · ${BR.maskMac(mac)}${d.connected ? " · connected" : ""}`;
+      sel.appendChild(o);
+    });
+    const cur = devs.find(d => d.connected) || devs.find(d => d.hasVendorService) || devs[0];
+    sel.value = devs.some(d => (d.mac || d.address) === prev) ? prev : (cur.mac || cur.address);
+    $("#dTargetGo").disabled = false;
+    note.textContent = "Paired with this PC. Connect opens the buds' control channel.";
+  }
+  // target buds: 4 Pro <-> 3 Pro
+  $("#dTargetGo").addEventListener("click", () => {
+    if (LIVE) {
+      const mac = $("#dTarget").value;
+      if (!mac) return;
+      act("/api/connect", { mac }, "Connect", () => {});
+      return;
+    }
+    const id = $("#dTarget").value;
+    if (id === state.model && state.link === "connected") { toast(`Already connected to ${model().name}`); return; }
+    switchModel(id);
+  });
+  function switchModel(id) {
+    const changed = id !== state.model;
+    state.link = "reconnecting";
+    renderLink();
+    toast(`Switching to ${MODELS[id].name} (mock)`);
+    setTimeout(() => {
+      state.model = id;
+      if (changed) {
+        state.battery = id === "pro3" ? { left: 74, right: 71, case: 58 } : { left: 82, right: 79, case: 64 };
+        buildEqChrome();
+        selectPreset("balanced", false);
+        chooserFor = null;
+        renderHosts();
+        renderSplit();
+        renderScenes();
+        logLine("RX", frame("8103", bytes(MODELS[id].pid)), "product id " + MODELS[id].pid);
+      }
+      $("#dTargetNote").textContent = `Connected to ${MODELS[id].name}. ${id === "pro3" ? "6-band EQ, paired devices are state only." : "10-band EQ, paired device switching."}`;
+      state.link = "connected";
+      state.lastUpdate = Date.now();
+      renderLink();
+      renderTele();
+      toast(`Connected to ${MODELS[id].name} (mock)`);
+    }, 1400);
+  }
+
+  $("#dReset").addEventListener("click", () => {
+    Object.assign(prefs, DEFAULT_PREFS, { hidden: [] });
+    applyPrefs();
+    if (LIVE) { measureTop(); toast("Layout reset. Settings on the buds are unchanged."); return; }
+    $("#bnAlert").hidden = false; $("#bnUpdate").hidden = false;
+    setMode("nc", false); setDepth("deep", false);
+    state.bassOn = true; state.bassWave = 2; paintBass();
+    Object.entries(DEFAULT_FEATS).forEach(([k, v]) => setFeat(k, v, false));
+    state.scene = null;
+    if (state.model !== "pro4") { $("#dTarget").value = "pro4"; switchModel("pro4"); }
+    else { selectPreset("balanced", false); renderScenes(); }
+    measureTop();
+    toast("Layout and defaults reset");
+  });
+
+  /* ---------------- header actions + banners ---------------- */
+  $("#hbConnect").addEventListener("click", () => {
+    if (LIVE) {
+      if (state.link === "disconnected") act("/api/connect", {}, "Connect", () => {});
+      else act("/api/disconnect", {}, "Disconnect", () => {});
+      return;
+    }
+    if (state.link === "pending") return;
+    if (state.link === "disconnected") { goReconnect(); toast(`Connecting to ${model().name} (mock)`); return; }
+    state.link = "disconnected";
+    renderLink();
+    toast(`Disconnected from ${model().name} (mock)`);
+  });
+  $("#hbRefresh").addEventListener("click", refreshTelemetry);
+  $("#hbFind").addEventListener("click", () => {
+    if (prefs.hidden.includes("connection")) { prefs.hidden = prefs.hidden.filter(x => x !== "connection"); applyPrefs(); }
+    $("#findPanel").scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block: "center" });
+    setTimeout(() => $("#findPanel .find-btn").focus({ preventScroll: true }), 400);
+  });
+  $("#hbClean").addEventListener("click", () => { prefs.clean = !prefs.clean; applyPrefs(); toast(prefs.clean ? "Clean UI on" : "Full studio"); });
+  $("#hbTheme").addEventListener("click", () => { prefs.theme = prefs.theme === "dark" ? "light" : "dark"; applyPrefs(); });
+  $("#hbSplit").addEventListener("click", () => {
+    if (prefs.hidden.includes("splitter")) { prefs.hidden = prefs.hidden.filter(x => x !== "splitter"); applyPrefs(); toast("Ear Splitter shown"); }
+    $("#splitter").scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth" });
+  });
+
+  function measureTop() {
+    const bar = $("#topbar").offsetHeight;
+    const ban = $("#banners");
+    const any = $$(".banner", ban).some(b => !b.hidden);
+    ban.classList.toggle("none", !any);
+    root.style.setProperty("--bar-h", bar + "px");
+    root.style.setProperty("--top-h", (bar + (any ? ban.offsetHeight : 0)) + "px");
+  }
+  $$("[data-dismiss]").forEach(b => b.addEventListener("click", () => {
+    $("#" + b.dataset.dismiss).hidden = true;
+    measureTop();
+  }));
+  $("#bnNotes").addEventListener("click", () => {
+    const l = $("#bnNotesList"), open = l.hidden;
+    l.hidden = !open;
+    $("#bnNotes").setAttribute("aria-expanded", String(open));
+    measureTop();
+  });
+  $("#bnUpdNow").addEventListener("click", () => {
+    const b = $("#bnUpdNow");
+    if (LIVE) {
+      b.disabled = true;
+      act("/api/update/install", {}, "App update", () => {}).then(() => { b.disabled = false; });
+      return;
+    }
+    b.disabled = true;
+    b.textContent = "Downloading…";
+    setTimeout(() => {
+      b.textContent = "Restart to finish";
+      b.disabled = false;
+      toast("Hello Melody v0.2.0 downloaded. Restart the app to finish (mock)");
+    }, 1600);
+  });
+
+  /* ---------------- keyboard: shortcuts + Esc ---------------- */
+  document.addEventListener("keydown", e => {
+    if (e.key === "Escape") {
+      if (chooserFor) { const id = chooserFor; chooserFor = null; renderHosts(`[data-connect="${id}"]`); e.preventDefault(); return; }
+      if (drawerOpen) { closeDrawer(); e.preventDefault(); return; }
+      if (!$("#sceneForm").hidden) { showSceneForm(false); return; }
+      if ($("#dock").classList.contains("open")) { setDock(false); return; }
+      return;
+    }
+    if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
+    const t = e.target;
+    if (t && t.closest && t.closest("input, textarea, select, [contenteditable=''], [contenteditable='true']")) return;
+    const k = e.key.toLowerCase();
+    if (LIVE) {
+      if (k === "1") { state.ancDepth = "deep"; depthSeg.set("deep"); setMode("nc", false); act("/api/anc", { mode: "anc_deep" }, "Noise cancellation"); }
+      else if (k === "2") { setMode("transparency", false); act("/api/anc", { mode: "transparency" }, "Transparency"); }
+      else if (k === "3") { setMode("off", false); act("/api/anc", { mode: "off" }, "Noise control off"); }
+      else if (k === "g") { const on = !state.feats.game; setFeat("game", on, false); act("/api/feature", { id: FEAT_BRIDGE.game.id, on }, "Game mode", () => setFeat("game", !on)); }
+      else if (k === "r") refreshTelemetry();
+      else return;
+      state.scene = null;
+      renderScenes();
+      return;
+    }
+    if (state.link === "pending") return;
+    if (k === "1") { setMode("nc", false); setDepth("deep", false); toast("Noise cancellation → Deep (mock)"); }
+    else if (k === "2") { setMode("transparency", false); toast("Noise control → Transparency (mock)"); }
+    else if (k === "3") { setMode("off", false); toast("Noise control → Off (mock)"); }
+    else if (k === "g") { setFeat("game", !state.feats.game); toast(`Game mode ${state.feats.game ? "on" : "off"} (mock)`); }
+    else if (k === "r") refreshTelemetry();
+    else return;
+    state.scene = null;
+    renderScenes();
+  });
+
+  /* ---------------- chrome ---------------- */
+  addEventListener("scroll", () => $("#topbar").classList.toggle("scrolled", scrollY > 8), { passive: true });
+  addEventListener("resize", measureTop);
+  const io = new IntersectionObserver(es => es.forEach(e => {
+    if (e.isIntersecting) { e.target.classList.add("in"); io.unobserve(e.target); requestAnimationFrame(placeAllSegs); }
+  }), { threshold: .08 });
+  $$(".reveal").forEach(n => io.observe(n));
+
+  /* ---------------- live: bridge state -> page ---------------- */
+  let lastEqSig = null, lastFit, lastErr = null;
+  // fit a bridge gain list onto the page's band layout for the current model
+  function fitGains(gains, from) {
+    const to = model().freqs;
+    let g = (gains || []).map(v => Math.max(MIN, Math.min(MAX, Math.round(Number(v) || 0))));
+    if (g.length === to.length) return g;
+    if (from && from.length === g.length && g.length > 1) return resample(g, from, to);
+    return to.map((_, i) => g[i] || 0);
+  }
+  function applyLive(n, raw) {
+    liveN = n; liveRaw = raw || null;
+    live.name = n.name || null;
+    live.pid = n.pid || null;
+    live.mac = n.mac || null;
+    live.firmware = n.firmware || null;
+    live.bitmap = n.bitmapHex || null;
+    live.linkNote = n.bridgeDown ? "Bridge offline" : null;
+    state.link = n.link;
+    if (!n.bridgeDown) state.lastUpdate = Date.now();
+    // bridge error -> the alert strip (a retry loop would otherwise stack toasts)
+    if (n.errorText) {
+      if (n.errorText !== lastErr) {
+        const ab = $("#bnAlert");
+        $("p", ab).textContent = n.errorText;
+        ab.hidden = false;
+      }
+      lastErr = n.errorText;
+    } else if (n.link === "connected" && lastErr) {
+      $("#bnAlert").hidden = true;
+      lastErr = null;
+    }
+
+    // model: 4 Pro (10 bands) / 3 Pro (6 bands)
+    if (n.model && n.model !== state.model) {
+      state.model = n.model;
+      buildEqChrome();
+      eq.dirty = false; eq.sel = null; lastEqSig = null;
+      selectPreset("balanced", false);
+      $("#dTargetNote").textContent = `${devName()}: ${n.model === "pro3" ? "6-band EQ, paired devices are state only." : "10-band EQ, paired device switching."}`;
+    }
+
+    // power & wear
+    ["left", "right", "case"].forEach(k => {
+      const c = n.battery[k];
+      state.battery[k] = c && c.level != null ? c.level : null;
+      state.charging[k] = !!(c && c.charging);
+    });
+    state.caseStale = !!(n.battery.case && n.battery.case.stale);
+    state.wear.left = n.wear.left;
+    state.wear.right = n.wear.right;
+    state.lid = n.lidClosed === true ? "closed" : (n.lidClosed === false && n.wear.case !== "Unknown") ? "open" : null;
+
+    // noise control + touch & hold cycle
+    state.ancMode = n.anc.mode;
+    if (n.anc.depth) state.ancDepth = n.anc.depth;
+    modeSeg.set(state.ancMode);
+    depthSeg.set(state.ancDepth);
+    renderAnc();
+    if (n.ancHoldModes && n.ancHoldModes.length) {
+      const hm = n.ancHoldModes.map(String);
+      const has = id => id === "nc" ? hm.some(x => x === "anc" || x.startsWith("anc_")) : hm.includes(id);
+      $$("#cycle input").forEach(i => { i.checked = has(i.dataset.cyc); });
+    }
+
+    // EQ: built-in presets by id, on-bud custom slots
+    const m = model();
+    m.slots = (n.eq.custom || []).map(c => ({
+      id: "c" + c.id, bid: c.id, name: c.name || `Custom ${c.id}`, selected: c.selected, gains: fitGains(c.gains, n.eq.freqs),
+    }));
+    const preset = m.presets.find(p => n.eq.activeId != null && p.bid === n.eq.activeId);
+    const slot = m.slots.find(s => s.selected) || m.slots.find(s => n.eq.activeId != null && s.bid === n.eq.activeId);
+    const key = preset ? preset.id : slot ? slot.id : null;
+    if (eq.sel && !m.slots.some(s => s.id === eq.sel)) { eq.sel = null; if (!eq.dirty) eq.active = null; }
+    const sig = key + "|" + (slot ? slot.gains.join(",") + slot.name : "");
+    if (!eq.dirty && sig !== lastEqSig) {
+      if (key) selectPreset(key, false);
+      else { eq.active = null; eq.sel = null; }
+    }
+    lastEqSig = sig;
+    renderEqMeta();
+
+    // BassWave
+    const bw = n.bassWave || {};
+    if (bw.min != null) bass.min = bw.min;
+    if (bw.max != null) bass.max = bw.max;
+    state.bassWave = bw.level != null ? bw.level : 0;
+    if (n.features && "bassWave" in n.features) state.bassOn = !!n.features.bassWave;
+    paintBass();
+    animateTo();
+
+    // features: unknown keys show off, with a hint
+    Object.entries(FEAT_BRIDGE).forEach(([id, fb]) => {
+      const known = n.features && fb.key in n.features;
+      setFeat(id, known ? !!n.features[fb.key] : false, false);
+      const lab = $(`#feat-${id}`) && $(`#feat-${id}`).closest(".feat");
+      if (lab) lab.title = known ? "" : "Not reported by the buds yet";
+    });
+
+    renderGestures(n.gestures);
+    renderHosts();
+    if (n.fitTest !== lastFit) { $("#fitResult").textContent = n.fitTest || ""; lastFit = n.fitTest; }
+    live.findRing = !!n.findRing;
+    if (!live.findRing) findSide = null;
+    renderFind();
+    (n.packets || []).forEach(logPacket);
+
+    renderTele();
+    renderLink();
+    renderSplit();
+    renderScenes();
+  }
+
+  function onMode(mode) {
+    if (mode === "live") {
+      LIVE = true;
+      $("#demoTag").hidden = true;
+      $("#footMode").textContent = "";
+      $("#bnAlert").hidden = true;   // sample banners are demo-only
+      $("#bnUpdate").hidden = true;
+      hosts.length = 0;
+      Object.keys(FEAT_BRIDGE).forEach(id => setFeat(id, false, false));
+      renderGestures([]);
+      $("#dTargetNote").textContent = "Lists the Bluetooth buds paired with this PC.";
+      $("#dCheckOut").textContent = "Desktop app only. Buds firmware is not updated here.";
+      renderEqMeta();
+      renderHosts();
+      renderTele();
+      renderLink();
+      measureTop();
+      loadSessions(true);
+    } else startDemo();
+  }
+
+  /* ---------------- demo: built-in sample data ---------------- */
+  let demoStarted = false;
+  function startDemo() {
+    if (demoStarted || LIVE) return;
+    demoStarted = true;
+    $("#demoTag").hidden = false;
+    $("#footMode").textContent = " · Demo data";
+    Object.assign(state, JSON.parse(JSON.stringify(DEMO_STATE)));
+    state.lastUpdate = Date.now();
+    MODELS.pro4.slots = DEMO_SLOTS.pro4; MODELS.pro3.slots = DEMO_SLOTS.pro3;
+    APPS = DEMO_APPS; splitEmpty = "";
+    buildSessions();
+    renderSplit();
+    selectPreset("balanced", false);
+    setMode(state.ancMode, false);
+    setDepth(state.ancDepth, false);
+    paintBass();
+    animateTo();
+    renderHosts();
+    renderScenes();
+    renderTele();
+    renderLink();
+    measureTop();
+    startDemoTimers();
+  }
+
+  /* ---------------- init ---------------- */
+  applyPrefs();
+  buildEqChrome();
+  selectPreset("balanced", false);
+  eq.active = null;
+  renderEqMeta();
+  paintBass();
+  setMode(state.ancMode, false);
+  setDepth(state.ancDepth, false);
+  Object.entries(state.feats).forEach(([k, v]) => { const i = $(`#feat-${k}`); if (i) i.checked = v; });
+  renderSplit();
+  renderScenes();
+  renderTele();
+  renderLink();
+  requestAnimationFrame(calmFrame);
+  if (reduceMotion) setInterval(() => calmFrame(0), 300);
+  measureTop();
+  setInterval(renderLink, 1000); // "updated Ns ago"
+
+  if (BR) {
+    BR.start({
+      onMode,
+      onState: (n, raw) => { if (LIVE) applyLive(n, raw); },
+      onPacket: p => { if (LIVE) logPacket(p); },
+    }).catch(() => startDemo());
+  } else startDemo();
+
+  // demo only: drift, a reconnect blip and a fake packet stream
+  function startDemoTimers() {
+  // telemetry drift: buds drain slowly, case charges
+  setInterval(() => {
+    if (state.link !== "connected") return;
+    ["left", "right"].forEach(k => { if (state.wear[k] !== "In case" && Math.random() < .05) state.battery[k] = Math.max(5, state.battery[k] - 1); });
+    if (state.charging.case && Math.random() < .08) state.battery.case = Math.min(100, state.battery.case + 1);
+    state.lastUpdate = Date.now();
+    renderTele();
+    renderLink();
+  }, 6000);
+  // a brief reconnect blip once, to show the status motion
+  setTimeout(() => {
+    if (state.link !== "connected") return;
+    state.link = "reconnecting";
+    renderLink();
+    setTimeout(() => {
+      state.link = "connected";
+      state.lastUpdate = Date.now();
+      renderLink();
+      toast(`Reconnected to ${model().name}`);
+    }, 2600);
+  }, 24000);
+  // live packet log stream (respects Pause)
+  const POLL = ["0106", "0109", "0106", "010C"];
+  let pollI = 0;
+  setInterval(() => {
+    if (logPaused || state.link !== "connected") return;
+    devQuery(POLL[pollI++ % POLL.length], true);
+  }, 1800);
+  logLine("RX", frame("8103", bytes(model().pid)), "hello, product id " + model().pid);
+  }
+})();
+</script>
 </body>
 </html>
