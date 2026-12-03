@@ -22,7 +22,7 @@
 
 **Source:** XYRDO OneMinus + Buds `Services/BudsSessionService.cs`, `Protocol/OpoCodec.cs`, `Audio/PerAppAudioSplitter.cs`, `Services/UpdateService.cs` (behavior reference, Rust rewrite)
 
-**PR:** no PR
+**PR:** [#2](https://github.com/devprateekagrawal/hello-melody/pull/2)
 
 ## <a id="compile-bridge"></a>Compile Windows RFCOMM bridge + protocol tests
 
