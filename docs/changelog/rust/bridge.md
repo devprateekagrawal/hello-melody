@@ -1,3 +1,29 @@
+## <a id="bridge-endpoints"></a>Bridge endpoints for every UI control
+
+**Summary:** Adds the bridge endpoints the Calm and Studio EQ pages were still missing, so no control reports "not in the Rust bridge yet". Earbud commands and reply parsing follow the C# `BudsSessionService`/`OpoCodec`; Ear Splitter and the app update check are new Rust modules.
+
+**Behavior:**
+- Earbuds: `POST /api/basswave`, `/api/feature`, `/api/eq/custom` (create/save/delete), `/api/gestures`, `/api/anc-hold`, `/api/fit-test`, `/api/dual/connect`. Each sends its OPO command and re-queries the matching state.
+- Reply parsing now fills feature toggles, custom EQ slots, paired devices (primary, playing, can connect/disconnect), touch-and-hold modes, command bitmap, and `0x0204` events. The status query carries its count prefix.
+- Writes return `400 {ok:false, message}` when not connected or the input is wrong (for example "Not connected", "Earbuds require at least 2 modes in the Touch & Hold cycle."). `/api/anc` and `/api/eq/preset` return 400 on failure too.
+- Ear Splitter (WASAPI, MTA thread): `GET /api/audio/sessions` lists app sessions on the default output, `POST /api/audio/split {key,pid,processName,mode}` sets left/both/right, `POST /api/audio/reset` restores stereo.
+- App update: `GET /api/update`, `POST /api/update/check` reads the latest GitHub release of `devprateekagrawal/hello-melody`; `POST /api/update/install` never downloads and points to the release page.
+- Studio EQ dual connect sends the paired device's raw MAC.
+- Not ported: auto-answers to buds-side requests `0x050C`/`0x051C`/`0x051D`; clearing the command bitmap on connect (left to the connect rework).
+
+**Files:** `src/server/mod.rs`, `src/session/mod.rs`, `src/protocol/codec.rs`, `src/protocol/models.rs`, `src/audio/mod.rs`, `src/audio/wasapi.rs`, `src/update/mod.rs`, `src/lib.rs`, `Cargo.toml`, `wwwroot/studio.html`
+
+**Code:**
+```rust
+.route("/api/anc-hold", post(anc_hold))
+.route("/api/audio/split", post(audio_split))
+.route("/api/update/check", post(update_check))
+```
+
+**Source:** XYRDO OneMinus + Buds `Services/BudsSessionService.cs`, `Protocol/OpoCodec.cs`, `Audio/PerAppAudioSplitter.cs`, `Services/UpdateService.cs` (behavior reference, Rust rewrite)
+
+**PR:** no PR
+
 ## <a id="compile-bridge"></a>Compile Windows RFCOMM bridge + protocol tests
 
 **Summary:** First Rust compile needed MSVC `link.exe`, corrected WinSock `AF_BTH`/`socket` Result handling, and Bluetooth address/`EnumerateInstalledServices` HRESULT vs DWORD usage so the Windows bridge builds.

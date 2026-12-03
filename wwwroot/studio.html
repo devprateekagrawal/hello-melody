@@ -1971,7 +1971,7 @@ function enforceSingle(user) {
 let chooserFor = null;
 const isThisPc = h => !!h.thisHost || h.id === 'pc';
 function hostConnect(h, on) {
-  return send(`${h.name} ${on ? 'connect' : 'disconnect'}`, '/api/dual/connect', { mac: h.rawMac || h.mac, connect: on }, relive);
+  return send(`${h.name} ${on ? 'connect' : 'disconnect'}`, '/api/dual/connect', { mac: h.rawMac, connect: on }, relive);
 }
 function renderHosts() {
   const list = $('#hostList');
