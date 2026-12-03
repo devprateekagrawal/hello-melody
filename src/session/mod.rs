@@ -517,7 +517,7 @@ impl SessionHandle {
             s.device_name = candidate.name.clone();
             s.device_mac = candidate.mac.clone();
             s.status_text = format!(
-                "Connecting RFCOMM to {}... (close HeyMelody on phone if open)",
+                "Connecting RFCOMM to {}... (close the earbuds app on your phone if open)",
                 candidate.name
             );
             s.error_text = None;
@@ -577,7 +577,7 @@ impl SessionHandle {
                 self.update_state(|s| {
                     s.connected = false;
                     s.connecting = false;
-                    s.status_text = "Connection failed — close HeyMelody on phone, keep buds connected in Windows, then Connect again".into();
+                    s.status_text = "Connection failed — close the earbuds app on your phone, keep the buds connected in Windows, then Connect again".into();
                     s.error_text = Some(e.to_string());
                 });
             }

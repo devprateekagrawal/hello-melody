@@ -22,6 +22,8 @@ const BTHPROTO_RFCOMM: i32 = 3;
 const SOCKADDR_BTH_SIZE: i32 = 30;
 /// BT_PORT_ANY — let SDP / channel selection resolve the port.
 const BT_PORT_ANY: u32 = 0;
+/// Winsock WSAETIMEDOUT (receive timeout elapsed).
+const WSAETIMEDOUT: i32 = 10060;
 
 #[repr(C, packed)]
 struct SockAddrBth {
@@ -133,7 +135,11 @@ impl Drop for BtRfcommClient {
             let _ = closesocket(self.sock);
         }
         if let Some(h) = self.reader.take() {
-            let _ = h.join();
+            // on_disconnect runs on the reader thread and may drop the client;
+            // joining our own thread would hang forever.
+            if h.thread().id() != thread::current().id() {
+                let _ = h.join();
+            }
         }
     }
 }
@@ -245,6 +251,10 @@ fn reader_loop(
             break;
         }
         let n = unsafe { recv(sock, &mut buf, SEND_RECV_FLAGS(0)) };
+        if n < 0 && wsa_err() == WSAETIMEDOUT {
+            // SO_RCVTIMEO elapsed with no data: buds are idle, not gone.
+            continue;
+        }
         if n <= 0 {
             on_disconnect("Connection closed by earbuds".into());
             break;
