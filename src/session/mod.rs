@@ -491,9 +491,9 @@ impl SessionHandle {
         let manual = self.inner.manual_connect.swap(false, Ordering::SeqCst);
 
         let candidate = if let Some(mac) = target {
-            paired.into_iter().find(|d| {
-                d.mac.eq_ignore_ascii_case(&mac) && (d.connected || manual)
-            })
+            paired
+                .into_iter()
+                .find(|d| d.mac.eq_ignore_ascii_case(&mac) && (d.connected || manual))
         } else {
             let mut connected: Vec<_> = paired.into_iter().filter(|d| d.connected).collect();
             connected.sort_by_key(|d| (d.has_vendor_service, is_likely_earbuds(&d.name)));
@@ -516,7 +516,10 @@ impl SessionHandle {
             s.connecting = true;
             s.device_name = candidate.name.clone();
             s.device_mac = candidate.mac.clone();
-            s.status_text = format!("Connecting RFCOMM to {}...", candidate.name);
+            s.status_text = format!(
+                "Connecting RFCOMM to {}... (close the earbuds app on your phone if open)",
+                candidate.name
+            );
             s.error_text = None;
         });
 
@@ -534,15 +537,30 @@ impl SessionHandle {
             });
         });
 
-        match BtRfcommClient::connect(candidate.address, on_message, on_disconnect) {
+        let address = candidate.address;
+        let name = candidate.name.clone();
+        let mac = candidate.mac.clone();
+
+        // Don't block the Tokio runtime with Winsock connect timeouts.
+        let connect_result = tokio::task::spawn_blocking(move || {
+            BtRfcommClient::connect(address, on_message, on_disconnect)
+        })
+        .await?;
+
+        match connect_result {
             Ok(client) => {
+                let via = match (client.connected_uuid, client.connected_channel) {
+                    (Some(u), _) => format!("UUID {u}"),
+                    (_, Some(ch)) => format!("channel {ch}"),
+                    _ => "RFCOMM".into(),
+                };
                 *self.inner.client.lock().unwrap() = Some(client);
                 self.update_state(|s| {
                     s.connected = true;
                     s.connecting = false;
-                    s.device_name = candidate.name.clone();
-                    s.device_mac = candidate.mac.clone();
-                    s.status_text = format!("Connected to {}", candidate.name);
+                    s.device_name = name.clone();
+                    s.device_mac = mac;
+                    s.status_text = format!("Connected to {name} via {via}");
                     s.error_text = None;
                 });
                 let _ = self.send_cmd(CMD_HANDSHAKE, &[]).await;
@@ -559,7 +577,7 @@ impl SessionHandle {
                 self.update_state(|s| {
                     s.connected = false;
                     s.connecting = false;
-                    s.status_text = "Connection failed — retrying".into();
+                    s.status_text = "Connection failed — close the earbuds app on your phone, keep the buds connected in Windows, then Connect again".into();
                     s.error_text = Some(e.to_string());
                 });
             }

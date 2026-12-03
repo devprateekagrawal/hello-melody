@@ -1,3 +1,27 @@
+## <a id="rfcomm-connect"></a>RFCOMM connect works on Nord Buds 4 Pro
+
+**Summary:** The bridge now connects to the Nord Buds 4 Pro and stays responsive. `SOCKADDR_BTH` was padded to 40 bytes instead of Winsock's packed 30, so the address was read from the wrong offset; and a receive timeout plus a self-joining reader thread froze the bridge right after connect.
+
+**Behavior:**
+- Connect tries the vendor UUIDs first (0000079A, 00001107, 00001101), then common RFCOMM channels (15, 12, 13, ...). Status shows what worked, e.g. "Connected to OnePlus Nord Buds 4 Pro via UUID 0000079a-...".
+- Connect runs on a blocking thread, so HTTP and WebSocket stay live during Winsock timeouts.
+- Idle links no longer look closed: `WSAETIMEDOUT` on receive is ignored.
+- A disconnect seen on the reader thread no longer joins that same thread, which had held the client lock forever and hung every request.
+- Errors include the WSA error code. Status text says "close the earbuds app on your phone" (no third-party app name).
+
+**Files:** `src/bluetooth/rfcomm.rs`, `src/session/mod.rs`
+
+**Code:**
+```rust
+#[repr(C, packed)]
+struct SockAddrBth { address_family: u16, bt_addr: u64, service_class_id: GUID, port: u32 }
+if h.thread().id() != thread::current().id() { let _ = h.join(); }
+```
+
+**Source:** XYRDO OneMinus + Buds connect strategy (UUID list, .NET `SocketAddress` layout) as reference
+
+**PR:** [#3](https://github.com/devprateekagrawal/hello-melody/pull/3)
+
 ## <a id="bridge-endpoints"></a>Bridge endpoints for every UI control
 
 **Summary:** Adds the bridge endpoints the Calm and Studio EQ pages were still missing, so no control reports "not in the Rust bridge yet". Earbud commands and reply parsing follow the C# `BudsSessionService`/`OpoCodec`; Ear Splitter and the app update check are new Rust modules.
