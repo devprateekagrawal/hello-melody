@@ -20,7 +20,7 @@ if h.thread().id() != thread::current().id() { let _ = h.join(); }
 
 **Source:** XYRDO OneMinus + Buds connect strategy (UUID list, .NET `SocketAddress` layout) as reference
 
-**PR:** no PR
+**PR:** [#3](https://github.com/devprateekagrawal/hello-melody/pull/3)
 
 ## <a id="bridge-endpoints"></a>Bridge endpoints for every UI control
 
