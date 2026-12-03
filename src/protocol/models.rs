@@ -91,8 +91,17 @@ pub struct PairedDeviceInfo {
     pub name: String,
     pub connected: bool,
     pub this_host: bool,
+    /// flags bit 1 (C# PrimaryAudio)
+    pub primary_audio: bool,
+    /// flags bit 2 (C# Playing)
+    pub playing: bool,
+    /// raw flags byte (C# RawFlags)
+    pub raw_flags: u8,
+    /// Hello Melody UI contract: buds advertise 0x0429, not this PC, not connected
     pub can_connect: bool,
+    /// Hello Melody UI contract: buds advertise 0x0429, not this PC, connected
     pub can_disconnect: bool,
+    /// same value as raw_flags (kept for the existing Hello Melody contract)
     pub flags: u8,
 }
 
