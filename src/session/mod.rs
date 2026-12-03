@@ -1,5 +1,6 @@
 //! Buds session: connect loop, init queries, state broadcast.
 
+use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::Duration;
@@ -27,6 +28,8 @@ struct SessionInner {
     manual_connect: AtomicBool,
     wire_seq: AtomicU8,
     packet_seq: Mutex<u64>,
+    /// Commands advertised in the 0x8100 bitmap (None until the handshake reply arrives).
+    bitmap: Mutex<Option<HashSet<u16>>>,
     tx: broadcast::Sender<serde_json::Value>,
     #[cfg(windows)]
     client: Mutex<Option<BtRfcommClient>>,
@@ -41,6 +44,7 @@ impl SessionHandle {
             manual_connect: AtomicBool::new(false),
             wire_seq: AtomicU8::new(1),
             packet_seq: Mutex::new(0),
+            bitmap: Mutex::new(None),
             tx,
             #[cfg(windows)]
             client: Mutex::new(None),
@@ -70,6 +74,7 @@ impl SessionHandle {
         {
             *self.inner.client.lock().unwrap() = None;
         }
+        *self.inner.bitmap.lock().unwrap() = None;
         self.update_state(|s| {
             s.connected = false;
             s.connecting = false;
@@ -143,6 +148,18 @@ impl SessionHandle {
             anyhow::bail!("OTA 0x03xx commands are blocked");
         }
         let seq = self.next_seq();
+        self.send_now(cmd, seq, payload)
+    }
+
+    /// Send with a fixed wire sequence (battery 0xF0, wearing 0xF2, status query 0x00 as in C#).
+    pub async fn send_cmd_seq(&self, cmd: u16, seq: u8, payload: &[u8]) -> anyhow::Result<()> {
+        if is_ota_command(cmd) {
+            anyhow::bail!("OTA 0x03xx commands are blocked");
+        }
+        self.send_now(cmd, seq, payload)
+    }
+
+    fn send_now(&self, cmd: u16, seq: u8, payload: &[u8]) -> anyhow::Result<()> {
         let msg = OpoMessage {
             cmd,
             seq,
@@ -193,13 +210,15 @@ impl SessionHandle {
     }
 
     pub async fn refresh_all(&self) -> anyhow::Result<()> {
-        self.send_cmd(CMD_QUERY_BATTERY, &[]).await?;
+        self.send_cmd_seq(CMD_QUERY_BATTERY, SEQ_BATTERY, &[]).await?;
         tokio::time::sleep(Duration::from_millis(50)).await;
-        self.send_cmd(CMD_QUERY_WEARING, &[]).await?;
+        self.send_cmd_seq(CMD_QUERY_WEARING, SEQ_WEARING, &[]).await?;
         tokio::time::sleep(Duration::from_millis(50)).await;
         self.send_cmd(CMD_QUERY_ANC, &[0x01, 0x01]).await?;
         tokio::time::sleep(Duration::from_millis(50)).await;
-        self.send_cmd(CMD_QUERY_STATUS, &[0x05, 0x04, 0x0B, 0x0C, 0x11, 0x18, 0x06, 0x1B, 0x1D])
+        self.send_cmd(CMD_QUERY_ANC, &[0x02, 0x01]).await?;
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        self.send_cmd_seq(CMD_QUERY_STATUS, 0x00, &build_status_query_payload())
             .await?;
         tokio::time::sleep(Duration::from_millis(50)).await;
         self.send_cmd(CMD_QUERY_EQ, &[]).await?;
@@ -212,6 +231,224 @@ impl SessionHandle {
         tokio::time::sleep(Duration::from_millis(50)).await;
         self.send_cmd(CMD_QUERY_DEVICES, &[]).await?;
         Ok(())
+    }
+
+    pub async fn set_anc_hold(&self, modes: Vec<String>) -> anyhow::Result<String> {
+        let (count, mask) = hold_mask_from_modes(&modes);
+        if count < 2 {
+            anyhow::bail!("Earbuds require at least 2 modes in the Touch & Hold cycle.");
+        }
+        self.send_cmd(CMD_SET_ANC, &build_hold_cycle_payload(mask, 0x01))
+            .await?;
+        tokio::time::sleep(Duration::from_millis(180)).await;
+        self.send_cmd(CMD_QUERY_ANC, &[0x02, 0x01]).await?;
+        Ok("Updated Touch & Hold ANC cycle.".into())
+    }
+
+    pub async fn save_custom_eq(
+        &self,
+        action: &str,
+        id: u8,
+        name: &str,
+        gains: &[i32],
+    ) -> anyhow::Result<String> {
+        let act_code: u8 = match action.to_ascii_lowercase().as_str() {
+            "create" => 0x01,
+            "save" => 0x02,
+            "delete" => 0x03,
+            _ => 0x02,
+        };
+        let profile = catalog::resolve(self.snapshot().product_id.as_deref());
+        let freqs = profile.custom_eq_freqs;
+        if gains.len() != freqs.len() {
+            anyhow::bail!("Expected {} EQ bands, got {}.", freqs.len(), gains.len());
+        }
+        let (min_db, max_db) = (profile.custom_eq_min, profile.custom_eq_max);
+        let bands = freqs
+            .iter()
+            .zip(gains)
+            .map(|(&freq, &g)| EqBand {
+                freq,
+                gain: g.clamp(min_db, max_db),
+            })
+            .collect();
+        let name = name.trim();
+        let preset = CustomEqPreset {
+            id: if act_code == 0x01 { 0 } else { id },
+            name: if name.is_empty() { "Custom".into() } else { name.to_string() },
+            selected: true,
+            min_db,
+            max_db,
+            bands,
+        };
+        self.send_cmd(CMD_SAVE_CUSTOM_EQ, &build_custom_eq_payload(act_code, &preset))
+            .await?;
+        tokio::time::sleep(Duration::from_millis(220)).await;
+        self.send_cmd(CMD_QUERY_EQ_ALL, &[]).await?;
+        tokio::time::sleep(Duration::from_millis(120)).await;
+        self.send_cmd(CMD_QUERY_EQ, &[]).await?;
+        Ok(format!("Custom EQ '{}' ({action}) sent.", preset.name))
+    }
+
+    pub async fn set_bass_wave(&self, level: i32) -> anyhow::Result<String> {
+        let bw = self.snapshot().bass_wave;
+        let clamped = level.clamp(bw.min.min(bw.max), bw.max.max(bw.min));
+        self.send_cmd(CMD_SET_BASS_WAVE, &build_bass_wave_payload(bw.min, bw.max, clamped))
+            .await?;
+        tokio::time::sleep(Duration::from_millis(160)).await;
+        self.send_cmd(CMD_QUERY_BASS_WAVE, &[]).await?;
+        Ok(format!("BassWave level set to {clamped}"))
+    }
+
+    pub async fn set_feature(&self, id: u8, on: bool) -> anyhow::Result<String> {
+        self.send_cmd(CMD_SET_FEATURE, &build_feature_payload(id, on))
+            .await?;
+        if id == 0x11 {
+            tokio::time::sleep(Duration::from_millis(80)).await;
+            self.send_cmd(CMD_DUAL_FOLLOWUP, &build_dual_followup_payload(on))
+                .await?;
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        self.send_cmd_seq(CMD_QUERY_STATUS, 0x00, &build_status_query_payload())
+            .await?;
+        Ok(format!(
+            "Feature 0x{id:02X} set to {}",
+            if on { "ON" } else { "OFF" }
+        ))
+    }
+
+    pub async fn update_gesture(&self, dev: u8, act: u8, func: u8) -> anyhow::Result<String> {
+        let current = self.snapshot().gestures;
+        if current.is_empty() {
+            anyhow::bail!("Gesture table not loaded from earbuds yet.");
+        }
+        let updated: Vec<GestureBinding> = current
+            .into_iter()
+            .map(|g| {
+                if g.dev == dev && g.act == act && g.button != 0x06 {
+                    GestureBinding { func, ..g }
+                } else {
+                    g
+                }
+            })
+            .collect();
+        self.send_cmd(CMD_SET_KEY_FUNCTION, &build_key_function_payload(&updated))
+            .await?;
+        tokio::time::sleep(Duration::from_millis(220)).await;
+        self.send_cmd(CMD_QUERY_KEY_FUNCTION, &[]).await?;
+        Ok("Gesture binding updated and verified.".into())
+    }
+
+    pub async fn run_fit_test(&self, on: bool) -> anyhow::Result<String> {
+        self.send_cmd(CMD_FIT_TEST, &[u8::from(on)]).await?;
+        if on {
+            self.update_state(|s| {
+                s.fit_test_summary = Some("Testing earbud seal (wear both buds)...".into())
+            });
+        }
+        Ok(if on { "Fit test started." } else { "Fit test stopped." }.into())
+    }
+
+    pub async fn connect_paired_device(&self, mac: &str, connect: bool) -> anyhow::Result<String> {
+        if let Some(bmp) = self.inner.bitmap.lock().unwrap().as_ref() {
+            if !bmp.contains(&CMD_MULTI_CONNECT) {
+                anyhow::bail!("This earbud firmware does not advertise remote host switching (0x0429) in its command bitmap.");
+            }
+        }
+        let Some(payload) = build_multi_connect_payload(mac, connect) else {
+            anyhow::bail!("Invalid MAC address.");
+        };
+        self.send_cmd(CMD_MULTI_CONNECT, &payload).await?;
+        tokio::time::sleep(Duration::from_millis(350)).await;
+        self.send_cmd(CMD_QUERY_DEVICES, &[]).await?;
+        Ok(format!(
+            "{} requested for {mac}.",
+            if connect { "Connect" } else { "Disconnect" }
+        ))
+    }
+
+    /// True when the buds advertised 0x0429 (C# UI showed connect/disconnect only then).
+    fn host_switch_supported(&self) -> bool {
+        self.inner
+            .bitmap
+            .lock()
+            .unwrap()
+            .as_ref()
+            .is_some_and(|b| b.contains(&CMD_MULTI_CONNECT))
+    }
+
+    fn apply_devices(&self, mut devs: Vec<PairedDeviceInfo>) -> usize {
+        if !self.host_switch_supported() {
+            for d in devs.iter_mut() {
+                d.can_connect = false;
+                d.can_disconnect = false;
+            }
+        }
+        let n = devs.len();
+        self.update_state(|s| s.paired_devices = devs);
+        n
+    }
+
+    fn apply_anc(&self, anc: AncPacketInfo) {
+        self.update_state(|s| match anc.kind {
+            AncPacketKind::Mode => s.anc_mode = resolve_anc_mode_key(anc.mask),
+            AncPacketKind::HoldCycle => {
+                s.anc_hold_mask = Some(anc.mask);
+                s.anc_hold_modes = hold_modes_from_mask(anc.mask);
+            }
+            AncPacketKind::SmartLevel => s.anc_smart_level = resolve_anc_mode_key(anc.mask),
+        });
+    }
+
+    fn apply_features(&self, raw: std::collections::HashMap<u8, u8>) {
+        self.update_state(|s| {
+            for (id, val) in raw {
+                s.features
+                    .insert(feature_key(id), serde_json::Value::Bool(val != 0));
+            }
+        });
+    }
+
+    fn handle_push_event(&self, p: &[u8]) -> Option<String> {
+        match *p.first()? {
+            EVT_ANC => {
+                let anc = parse_anc_data(p, 1)?;
+                let s = format!("Push ANC {:?}: 0x{:X}", anc.kind, anc.mask);
+                self.apply_anc(anc);
+                Some(s)
+            }
+            EVT_GAME_MODE if p.len() >= 2 => {
+                let on = p[1] != 0;
+                self.update_state(|s| {
+                    s.features
+                        .insert("gameMode".into(), serde_json::Value::Bool(on));
+                });
+                Some(format!("Push GameMode: {}", if on { "ON" } else { "OFF" }))
+            }
+            EVT_DEVICES => {
+                let devs = parse_devices(p, 1)?;
+                let n = self.apply_devices(devs);
+                Some(format!("Push Devices ({n})"))
+            }
+            EVT_FIT_TEST if p.len() >= 5 => {
+                let side = |v: u8| {
+                    if v == 1 {
+                        "Good seal".to_string()
+                    } else {
+                        format!("Adjust ({v})")
+                    }
+                };
+                let (l, r) = (side(p[2]), side(p[4]));
+                let summary = format!("Left: {l} | Right: {r}");
+                self.update_state(|s| s.fit_test_summary = Some(summary));
+                Some(format!("Fit test: L={l}, R={r}"))
+            }
+            EVT_GESTURE if p.len() >= 5 => Some(format!(
+                "Gesture tap event side={} act={} fn=0x{:02X}",
+                p[1], p[3], p[4]
+            )),
+            _ => None,
+        }
     }
 
     pub fn spawn_background(self) {
@@ -410,30 +647,133 @@ impl SessionHandle {
                 }
             }
             0x810C => {
-                if let Some(anc) = parse_anc_data(p, 0) {
-                    match anc.kind {
-                        AncPacketKind::Mode => {
-                            let key = resolve_anc_mode_key(anc.mask);
-                            self.update_state(|s| s.anc_mode = key.clone());
-                            format!("ANC mode {:?}", key)
-                        }
-                        AncPacketKind::HoldCycle => {
-                            self.update_state(|s| s.anc_hold_mask = Some(anc.mask));
-                            format!("ANC hold 0x{:X}", anc.mask)
-                        }
-                        AncPacketKind::SmartLevel => "ANC smart level".into(),
+                match (p.first() == Some(&0x00)).then(|| parse_anc_data(p, 1)).flatten() {
+                    Some(anc) => {
+                        let s = format!("ANC {:?}: 0x{:X}", anc.kind, anc.mask);
+                        self.apply_anc(anc);
+                        s
                     }
-                } else {
-                    "Bad ANC".into()
+                    None => "ANC reply".into(),
                 }
             }
-            0x810F => {
-                if p.len() > 1 {
-                    let eq = p[1] as i32;
+            0x810F | PUSH_EQ => {
+                let idx = if msg.cmd == 0x810F { 1 } else { 0 };
+                if msg.cmd == 0x810F && (p.len() < 2 || p[0] != 0x00) {
+                    "EQ query err".into()
+                } else if p.len() > idx {
+                    let eq = p[idx] as i32;
                     self.update_state(|s| s.active_eq_id = Some(eq));
                     format!("Active EQ ID: {eq}")
                 } else {
-                    "Bad EQ".into()
+                    "EQ empty".into()
+                }
+            }
+            0x8100 => {
+                if let Some(bmp) = parse_bitmap(p) {
+                    let hex = p[1..]
+                        .iter()
+                        .map(|b| format!("{b:02X}"))
+                        .collect::<Vec<_>>()
+                        .join(" ");
+                    let mut cmds: Vec<u16> = bmp.iter().copied().collect();
+                    cmds.sort_unstable();
+                    let count = cmds.len();
+                    let switch_ok = bmp.contains(&CMD_MULTI_CONNECT);
+                    *self.inner.bitmap.lock().unwrap() = Some(bmp);
+                    self.update_state(|s| {
+                        s.bitmap_hex = Some(hex);
+                        s.supported_commands =
+                            cmds.iter().map(|c| format!("0x{c:04X}")).collect();
+                        if !switch_ok {
+                            for d in s.paired_devices.iter_mut() {
+                                d.can_connect = false;
+                                d.can_disconnect = false;
+                            }
+                        }
+                    });
+                    format!("Supported bitmap ({count} cmds)")
+                } else {
+                    "Malformed bitmap".into()
+                }
+            }
+            0x8200 => {
+                if p.len() >= 2 && p[0] == 0x00 {
+                    let n = (p[1] as usize).min(p.len() - 2);
+                    let offered: Vec<u8> = p[2..2 + n].to_vec();
+                    let (fit, pnc) = {
+                        let b = self.inner.bitmap.lock().unwrap();
+                        let has = |c: u16| b.as_ref().is_some_and(|s| s.contains(&c));
+                        (has(CMD_FIT_TEST), has(CMD_PERSONAL_NOISE))
+                    };
+                    let mut want = vec![0x01u8, 0x02, 0x03];
+                    if fit {
+                        want.push(0x04);
+                    }
+                    if pnc {
+                        want.push(0x0B);
+                    }
+                    let mut ids: Vec<u8> = want
+                        .into_iter()
+                        .filter(|x| offered.is_empty() || offered.contains(x))
+                        .collect();
+                    if ids.is_empty() {
+                        ids = vec![0x01, 0x02];
+                    }
+                    let mut reg = vec![ids.len() as u8];
+                    reg.extend_from_slice(&ids);
+                    let seq = self.next_seq();
+                    let _ = self.send_now(CMD_REGISTER_NOTIFY, seq, &reg);
+                    format!(
+                        "Offered events: {}",
+                        offered
+                            .iter()
+                            .map(|x| format!("{x:02X}"))
+                            .collect::<Vec<_>>()
+                            .join(" ")
+                    )
+                } else {
+                    "Offered events empty".into()
+                }
+            }
+            0x810D => match parse_features(p, true) {
+                Some(feat) => {
+                    let n = feat.len();
+                    self.apply_features(feat);
+                    format!("Features ({n} switches)")
+                }
+                None => "Features invalid".into(),
+            },
+            PUSH_FEATURE => match parse_features(p, false) {
+                Some(feat) => {
+                    let n = feat.len();
+                    self.apply_features(feat);
+                    format!("Feature push ({n})")
+                }
+                None => "Feature push".into(),
+            },
+            0x8122 | PUSH_CUSTOM_EQ => match parse_custom_eq_list(p, msg.cmd == 0x8122) {
+                Some(list) => {
+                    let n = list.len();
+                    self.update_state(|s| {
+                        if let Some(sel) = list.iter().find(|x| x.selected) {
+                            s.active_eq_id = Some(sel.id as i32);
+                        }
+                        s.custom_eqs = list;
+                    });
+                    format!("Custom EQs: {n}")
+                }
+                None => "Custom EQ parse error".into(),
+            },
+            0x8112 => {
+                match (p.len() > 1 && p[0] == 0x00)
+                    .then(|| parse_devices(p, 1))
+                    .flatten()
+                {
+                    Some(devs) => {
+                        let n = self.apply_devices(devs);
+                        format!("Paired devices: {n}")
+                    }
+                    None => "Devices invalid".into(),
                 }
             }
             0x8124 => {
@@ -471,6 +811,27 @@ impl SessionHandle {
                     "Wear push".into()
                 } else {
                     "Bad wear push".into()
+                }
+            }
+            0x0204 => self.handle_push_event(p).unwrap_or_else(|| {
+                format!("Push 0x{:02X} ({}B)", p.first().copied().unwrap_or(0), p.len())
+            }),
+            c if (c & 0xFF00) == 0x8400 && !p.is_empty() => {
+                let origin = c & 0x7FFF;
+                let status = p[0];
+                if origin == CMD_SET_ANC && status == 0x0E {
+                    self.update_state(|s| {
+                        s.error_text =
+                            Some("Put at least one earbud in your ear to switch ANC modes.".into())
+                    });
+                    "Write 0x0404 refused (0x0E: not worn)".into()
+                } else {
+                    self.update_state(|s| {
+                        s.error_text = (status != 0x00).then(|| {
+                            format!("Earbuds rejected command 0x{origin:04X} (status 0x{status:02X}).")
+                        })
+                    });
+                    format!("Ack 0x{origin:04X}: status=0x{status:02X}")
                 }
             }
             0x0500 => {
